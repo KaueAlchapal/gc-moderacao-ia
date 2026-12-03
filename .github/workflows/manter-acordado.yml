@@ -2,7 +2,7 @@ name: manter-app-acordado
 
 on:
   schedule:
-    - cron: '0 */4 * * *'
+    - cron: '17 */3 * * *'
   workflow_dispatch:
 
 jobs:
@@ -22,18 +22,29 @@ jobs:
         run: |
           python - <<'EOF'
           import os
+          import sys
           from playwright.sync_api import sync_playwright
+
+          url = os.environ["APP_URL"].strip()
+          print("Visitando o app...")
 
           with sync_playwright() as p:
               b = p.chromium.launch()
               pg = b.new_page()
-              pg.goto(os.environ["APP_URL"], timeout=60000)
+              pg.goto(url, timeout=90000)
               pg.wait_for_timeout(15000)
+
               botao = pg.get_by_role("button", name="get this app back up")
               if botao.count():
+                  print("App estava dormindo: clicando para acordar")
                   botao.first.click()
-                  print("Botão de acordar clicado")
-                  pg.wait_for_timeout(30000)
+                  pg.wait_for_timeout(90000)
+
+              ainda_dormindo = pg.get_by_role("button", name="get this app back up").count() > 0
               print("Título:", pg.title())
+              print("Ainda dormindo:", ainda_dormindo)
               b.close()
+
+              if ainda_dormindo:
+                  sys.exit(1)
           EOF

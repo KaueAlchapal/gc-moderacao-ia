@@ -261,9 +261,9 @@ def _norm(texto):
     texto = unicodedata.normalize("NFKD", str(texto).lower())
     return "".join(c for c in texto if not unicodedata.combining(c))
 
-
-def _segmentar(texto, limite=140):
-    """Divide em frases curtas: por linha, ';', '|', ' - ' e pontuação (inclui '?,' colado)."""
+def _segmentar(texto, limite=200):
+    """Divide em frases: por linha, ';', '|', ' - ' e pontuação. Frases longas sem pontuação são
+    quebradas em vírgula/espaço perto do limite; sobras muito curtas são coladas na frase anterior."""
     texto = texto.replace("\r", "\n")
     partes = re.split(r"\n+|\s*;\s*|\s+\|\s+|\s+[-–—]\s+|(?<=[.!?…])[\s,]+", texto)
     segmentos = []
@@ -271,16 +271,22 @@ def _segmentar(texto, limite=140):
         p = p.strip().strip('"“”').strip()
         if not p:
             continue
+        pedacos = []
         while len(p) > limite:
-            corte = p.rfind(" ", 0, limite)
+            corte = p.rfind(", ", limite // 2, limite)
+            if corte <= 0:
+                corte = p.rfind(" ", 0, limite)
             if corte <= 0:
                 corte = limite
-            segmentos.append(p[:corte].strip())
-            p = p[corte:].strip()
+            pedacos.append(p[:corte].strip(" ,"))
+            p = p[corte:].strip(" ,")
         if p:
-            segmentos.append(p)
+            if pedacos and len(p.split()) < 3:
+                pedacos[-1] = pedacos[-1] + " " + p
+            else:
+                pedacos.append(p)
+        segmentos.extend(x for x in pedacos if x)
     return segmentos
-
 
 def _tem_xing(s):
     """A frase (normalizada) tem xingamento/palavrão junto? (usado para agravar certas regras)"""
@@ -707,7 +713,19 @@ def analisar_com_groq(groq_client, dados_csv, texto_usuario, eh_assinante, tipo_
         rotulo = ", ".join(ROTULOS[c] for c in sorted(cats[i]))
         detalhes.append(f"- {marca} **{rotulo}** — {segmentos[i - 1]}")
 
-    saida = f"{toxicidade}\n---\n{veredito}"
+        saida = f"{toxicidade}\n---\n{veredito}"
     if detalhes:
         saida += "\n===DETALHES===\n" + "\n".join(detalhes)
+
+    # Lista de frases para a seleção na tela (s = pré-marcada, d = detectada, r = categorias)
+    frases = []
+    for i, s in enumerate(segmentos, start=1):
+        c = cats.get(i, set())
+        frases.append({
+            "t": s,
+            "s": i in exibidas,
+            "d": bool(c - {"EXPLETIVO"}),
+            "r": ", ".join(ROTULOS[x] for x in sorted(c)),
+        })
+    saida += "\n===FRASES===\n" + json.dumps(frases, ensure_ascii=False)
     return saida

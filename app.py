@@ -2,6 +2,7 @@ import streamlit as st
 import os
 import re
 import html
+import json
 from groq import Groq
 
 import auth
@@ -13,10 +14,17 @@ st.set_page_config(page_title="Zeus AI - Moderação", page_icon="⚡", layout="
 
 st.markdown("""
     <style>
+    /* Topo mais compacto (sobe o conteúdo, sem colar no topo) */
+    div.block-container, [data-testid="stMainBlockContainer"] { padding-top: 3rem !important; padding-bottom: 2rem !important; }
     div.stButton > button[kind="primary"] { background-color: #00AEEF !important; color: white !important; border: none !important; font-weight: bold !important; }
     div.stButton > button[kind="primary"]:hover { background-color: #008CBA !important; }
     div[data-testid="stForm"] { border-color: #333333; }
     div[data-testid="stTextArea"] textarea { font-size: 15px !important; line-height: 1.5 !important; }
+    /* Lista de frases: mais legível e compacta */
+    .st-key-lista_frases [data-testid="stVerticalBlock"] { gap: 0.15rem !important; }
+    div[data-testid="stCheckbox"] p { font-size: 15.5px !important; line-height: 1.4 !important; }
+    /* Bloco da Toxicidade Extraída (texto corrido, com botão de copiar nativo) */
+    div[data-testid="stCode"] pre, div[data-testid="stCode"] code { font-family: "Source Sans Pro", sans-serif !important; font-size: 15px !important; white-space: pre-wrap !important; word-break: break-word !important; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -36,6 +44,30 @@ def resetar_app():
     st.session_state.ultima_recomendacao = ""
     st.session_state.arquivo_audio_atual = None
     st.session_state.uploader_key += 1
+    st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
+
+# ---------------------------------------------------------------------------
+# Seleção de frases (Toxicidade Extraída)
+# ---------------------------------------------------------------------------
+def _md(texto):
+    """Escapa caracteres do markdown para a frase aparecer exatamente como foi dita."""
+    return re.sub(r'([\\`*_\[\]()#~$:<>|])', r'\\\1', texto)
+
+def _alternar_frase(i, chave):
+    if st.session_state.get(chave):
+        st.session_state.sel_ids.add(i)
+    else:
+        st.session_state.sel_ids.discard(i)
+
+def _restaurar_selecao():
+    st.session_state.sel_ids = set(st.session_state.sel_inicial)
+    st.session_state.sel_ver = st.session_state.get("sel_ver", 0) + 1
+
+def _mostrar_codigo(texto):
+    try:
+        st.code(texto, language=None, wrap_lines=True)
+    except TypeError:
+        st.code(texto, language=None)
 
 df_casos = data_manager.carregar_csv()
 
@@ -83,10 +115,10 @@ with st.sidebar:
             data_manager.salvar_feedback(st.session_state.ultimo_texto, punicao_real)
             st.toast("✅ Caso salvo com sucesso na base de ML!", icon="🚀")
 
-col_entrada, col_saida = st.columns([1.1, 1], gap="large")
+col_entrada, col_saida = st.columns([1, 1.35], gap="large")
 
 with col_entrada:
-    st.title("Zeus - IA Moderadora ⚡", anchor=False)
+    st.title("Zeus - IA Moderadora de CX", anchor=False)
     st.markdown("Ferramenta de análise avançada de toxicidade e infrações.")
 
     aba_texto, aba_audio = st.tabs(["📝 Analisar Chat/Log", "🎧 Transcrever Áudio"])
@@ -121,6 +153,7 @@ with col_entrada:
                             st.session_state.ultimo_texto = texto_report
                             st.session_state.ultima_recomendacao = texto_resposta
                             st.session_state.arquivo_audio_atual = None
+                            st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
                             st.session_state.analise_concluida = True
                             auth.registrar_uso_convidado()
                             st.rerun()
@@ -176,6 +209,7 @@ with col_entrada:
                                 st.session_state.ultima_recomendacao = texto_recomendacao
 
                             st.session_state.arquivo_audio_atual = arquivo_audio
+                            st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
                             st.session_state.analise_concluida = True
                             auth.registrar_uso_convidado()
                             st.rerun()
@@ -183,9 +217,18 @@ with col_entrada:
                     except Exception as e:
                         st.error(f"Erro fatal ao processar áudio: {e}")
 
+    # ----- Leitura do resultado guardado -----
     toxicidade_extraida = ""
     detalhes_md = ""
+    frases = []
     recomendacao_bruta = st.session_state.ultima_recomendacao if st.session_state.ultima_recomendacao else ""
+
+    if "\n===FRASES===\n" in recomendacao_bruta:
+        recomendacao_bruta, frases_json = recomendacao_bruta.split("\n===FRASES===\n", 1)
+        try:
+            frases = json.loads(frases_json)
+        except Exception:
+            frases = []
 
     if "===DETALHES===" in recomendacao_bruta:
         recomendacao_bruta, detalhes_md = recomendacao_bruta.split("===DETALHES===", 1)
@@ -203,7 +246,25 @@ with col_entrada:
         if linha_tox and "NENHUMA" not in linha_tox.upper():
             toxicidade_extraida = linha_tox
 
-    if st.session_state.analise_concluida and toxicidade_extraida:
+    # Seleção inicial = frases que o Zeus detectou (refeita a cada nova análise)
+    if frases and st.session_state.get("sel_para") != st.session_state.get("analise_id", 0):
+        st.session_state.sel_ids = {i for i, f in enumerate(frases) if f.get("s")}
+        st.session_state.sel_inicial = set(st.session_state.sel_ids)
+        st.session_state.sel_ver = 0
+        st.session_state.sel_para = st.session_state.get("analise_id", 0)
+
+    # ----- Toxicidade Extraída (montada a partir das caixinhas) -----
+    if st.session_state.analise_concluida and frases:
+        ids_sel = sorted(i for i in st.session_state.get("sel_ids", set()) if i < len(frases))
+        with st.container(border=True):
+            st.markdown("### 🚨 Toxicidade Extraída")
+            if ids_sel:
+                texto_final = '"' + " - ".join(frases[i]["t"].replace('"', "'") for i in ids_sel) + '"'
+                st.caption(f"{len(ids_sel)} frase(s) selecionada(s). Ajuste as caixinhas em “Contexto integral do caso”. Use o ícone no canto do quadro para copiar.")
+                _mostrar_codigo(texto_final)
+            else:
+                st.info("Nenhuma frase selecionada. Marque as frases em “Contexto integral do caso”.")
+    elif st.session_state.analise_concluida and toxicidade_extraida:
         with st.container(border=True):
             st.markdown("### 🚨 Toxicidade Extraída")
             st.markdown(
@@ -228,14 +289,50 @@ with col_saida:
                         st.caption("✅ = está na Toxicidade Extraída · ➖ = detectada, mas fora do campo (para não ficar longo)")
                         st.markdown(detalhes_md)
 
-                st.markdown("**Contexto integral do caso:**")
-                st.text_area(
-                    label="Transcrição",
-                    value=st.session_state.ultimo_texto,
-                    height=450,
-                    disabled=True,
-                    label_visibility="collapsed"
-                )
+                if frases:
+                    n_det = sum(1 for f in frases if f.get("d"))
+                    st.markdown("**Contexto integral do caso**")
+                    st.caption(f"{len(frases)} frases · {n_det} detectadas pelo Zeus (em vermelho) · {len(st.session_state.sel_ids)} selecionadas")
+
+                    cf1, cf2 = st.columns(2)
+                    with cf1:
+                        so_detectadas = st.toggle("Mostrar só as detectadas", key="filtro_det")
+                    with cf2:
+                        st.button("↺ Restaurar seleção do Zeus", on_click=_restaurar_selecao, use_container_width=True)
+
+                    aid = st.session_state.get("analise_id", 0)
+                    ver = st.session_state.get("sel_ver", 0)
+                    try:
+                        lista = st.container(height=560, key="lista_frases")
+                    except TypeError:
+                        lista = st.container(height=560)
+
+                    with lista:
+                        for i, f in enumerate(frases):
+                            if so_detectadas and not f.get("d"):
+                                continue
+                            chave = f"cb_{aid}_{ver}_{i}"
+                            rotulo = _md(f.get("t", ""))
+                            if f.get("d"):
+                                rotulo = f":red[{rotulo}]"
+                            if f.get("r"):
+                                rotulo += f"  :gray[· {f['r']}]"
+                            st.checkbox(
+                                rotulo,
+                                value=(i in st.session_state.sel_ids),
+                                key=chave,
+                                on_change=_alternar_frase,
+                                args=(i, chave),
+                            )
+                else:
+                    st.markdown("**Contexto integral do caso:**")
+                    st.text_area(
+                        label="Transcrição",
+                        value=st.session_state.ultimo_texto,
+                        height=450,
+                        disabled=True,
+                        label_visibility="collapsed"
+                    )
     else:
         with st.container(border=True):
             st.markdown("### ⏳ Aguardando caso...")

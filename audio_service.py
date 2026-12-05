@@ -14,13 +14,12 @@ PASSO_MS = 250
 PAD_FALA_MS = 400               # folga ao redor de cada trecho de voz
 GAP_ENTRE_FALAS_MS = 300        # silêncio curto colocado entre trechos de voz
 
-# Somente vocabulário (frases de instrução são repetidas pelo Whisper como se fossem fala)
-PROMPT_WHISPER = "CS2, gaming, toxicidade, palavrões, ofensa, gameplay, report, ban."
+PROMPT_WHISPER = "Beleza, pessoal. Podem vir, estamos prontos! Bora jogar, vamos lá?"
 
-# Frases que o Whisper costuma "inventar" em ruído/silêncio
 ALUCINACOES = re.compile(
     r"(transcri\w*\s+literal|sem\s+censura|gracias\s+por\s+ver|obrigad[oa]\s+por\s+(assistir|ver)|"
-    r"legendas?\s+pel[oa]|inscreva-se|subscribe|thanks\s+for\s+watching|amara\.org)",
+    r"legendas?\s+pel[oa]|inscreva-se|subscribe|thanks\s+for\s+watching|amara\.org|"
+    r"podem\s+vir,?\s+estamos\s+prontos|bora\s+jogar,?\s+vamos\s+l[aá])",
     re.IGNORECASE,
 )
 

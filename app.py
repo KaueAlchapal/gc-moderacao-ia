@@ -10,23 +10,52 @@ import data_manager
 import ai_service
 import audio_service
 
+# ---------------------------------------------------------------------------
+# Ajustes rápidos de tamanho (edite aqui)
+# ---------------------------------------------------------------------------
+ESCALA_UI = 13.5     # fonte base em px (padrão do Streamlit = 16). Menor = tudo mais compacto.
+ALTURA_LISTA = 400   # altura (px) da lista de frases com caixinhas
+
 st.set_page_config(page_title="Zeus AI - Moderação", page_icon="⚡", layout="wide")
 
-st.markdown("""
-    <style>
-    /* Topo mais compacto (sobe o conteúdo, sem colar no topo) */
-    div.block-container, [data-testid="stMainBlockContainer"] { padding-top: 3rem !important; padding-bottom: 2rem !important; }
-    div.stButton > button[kind="primary"] { background-color: #00AEEF !important; color: white !important; border: none !important; font-weight: bold !important; }
-    div.stButton > button[kind="primary"]:hover { background-color: #008CBA !important; }
-    div[data-testid="stForm"] { border-color: #333333; }
-    div[data-testid="stTextArea"] textarea { font-size: 15px !important; line-height: 1.5 !important; }
-    /* Lista de frases: mais legível e compacta */
-    .st-key-lista_frases [data-testid="stVerticalBlock"] { gap: 0.15rem !important; }
-    div[data-testid="stCheckbox"] p { font-size: 15.5px !important; line-height: 1.4 !important; }
-    /* Bloco da Toxicidade Extraída (texto corrido, com botão de copiar nativo) */
-    div[data-testid="stCode"] pre, div[data-testid="stCode"] code { font-family: "Source Sans Pro", sans-serif !important; font-size: 15px !important; white-space: pre-wrap !important; word-break: break-word !important; }
-    </style>
-""", unsafe_allow_html=True)
+CSS = """
+<style>
+/* Escala geral (equivale a diminuir o zoom do navegador) */
+html { font-size: __ESCALA__px !important; }
+
+/* Área principal: menos margem, mais espaço útil */
+div.block-container, [data-testid="stMainBlockContainer"] {
+    padding: 3.2rem 1.6rem 1.5rem 1.6rem !important;
+    max-width: 100% !important;
+}
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] { gap: 0.65rem !important; }
+[data-testid="stMainBlockContainer"] h1 { font-size: 1.75rem !important; line-height: 1.2 !important; padding: 0 0 0.1rem 0 !important; }
+[data-testid="stMainBlockContainer"] h3 { font-size: 1.15rem !important; padding: 0.1rem 0 0.3rem 0 !important; }
+
+/* Barra lateral mais compacta */
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
+
+/* Botões e campos */
+div.stButton > button[kind="primary"] { background-color: #00AEEF !important; color: white !important; border: none !important; font-weight: bold !important; }
+div.stButton > button[kind="primary"]:hover { background-color: #008CBA !important; }
+div[data-testid="stForm"] { border-color: #333333; padding: 0.8rem !important; }
+div[data-testid="stTextArea"] textarea { font-size: 1rem !important; line-height: 1.4 !important; }
+
+/* Lista de frases: compacta e legível */
+.st-key-lista_frases, .st-key-lista_frases [data-testid="stVerticalBlock"] { gap: 0.1rem !important; }
+div[data-testid="stCheckbox"] { min-height: 0 !important; }
+div[data-testid="stCheckbox"] p { font-size: 1rem !important; line-height: 1.35 !important; }
+
+/* Bloco da Toxicidade Extraída (texto corrido, com botão de copiar nativo) */
+div[data-testid="stCode"] pre, div[data-testid="stCode"] code {
+    font-family: "Source Sans Pro", sans-serif !important;
+    font-size: 1rem !important;
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+}
+</style>
+"""
+st.markdown(CSS.replace("__ESCALA__", str(ESCALA_UI)), unsafe_allow_html=True)
 
 auth.inicializar_autenticacao()
 auth.verificar_acesso()
@@ -90,20 +119,20 @@ with st.sidebar:
     st.markdown("<h3 style='text-align: center; margin-top: -15px;' anchor=False>Zeus Control</h3>", unsafe_allow_html=True)
 
     if st.session_state.is_admin:
-        st.markdown(f"<p style='text-align: center; color: #4CAF50; font-size: 14px; margin-top: -10px;'>✅ Corporativo | {len(df_casos)} casos salvos</p>", unsafe_allow_html=True)
+        st.markdown(f"<p style='text-align: center; color: #4CAF50; font-size: 0.9rem; margin-top: -10px;'>✅ Corporativo · {len(df_casos)} casos</p>", unsafe_allow_html=True)
     else:
         st.warning(f"👀 Convidado: {st.session_state.guest_uses}/2 usos")
 
     st.divider()
 
-    if st.button("🔄 Nova Análise (Limpar Tela)", type="primary", use_container_width=True):
+    if st.button("🔄 Nova Análise", type="primary", use_container_width=True):
         resetar_app()
         st.rerun()
 
     if st.session_state.is_admin and st.session_state.analise_concluida and st.session_state.ultimo_texto:
         st.divider()
         st.markdown("### 🧠 Treinar IA (ML)")
-        st.write("Ajuste a punição real aplicada:")
+        st.caption("Punição real aplicada:")
 
         punicao_real = st.selectbox(
             "Veredito:",
@@ -111,26 +140,29 @@ with st.sidebar:
             label_visibility="collapsed"
         )
 
-        if st.button("💾 Salvar Feedback", use_container_width=True):
+        if st.button("💾 Salvar", use_container_width=True):
             data_manager.salvar_feedback(st.session_state.ultimo_texto, punicao_real)
             st.toast("✅ Caso salvo com sucesso na base de ML!", icon="🚀")
 
-col_entrada, col_saida = st.columns([1, 1.35], gap="large")
+col_entrada, col_saida = st.columns([1, 1.3], gap="medium")
 
 with col_entrada:
     st.title("Zeus - IA Moderadora de CX", anchor=False)
-    st.markdown("Ferramenta de análise avançada de toxicidade e infrações.")
+    st.caption("Ferramenta de análise avançada de toxicidade e infrações.")
 
-    aba_texto, aba_audio = st.tabs(["📝 Analisar Chat/Log", "🎧 Transcrever Áudio"])
+    concluida = st.session_state.analise_concluida
 
-    with aba_texto:
-        with st.container(border=True):
+    # Depois da análise, o formulário recolhe e a Toxicidade Extraída sobe para o topo
+    with st.expander("📥 Dados do caso" + (" (clique para editar)" if concluida else ""), expanded=not concluida):
+        aba_texto, aba_audio = st.tabs(["📝 Analisar Chat/Log", "🎧 Transcrever Áudio"])
+
+        with aba_texto:
             with st.form("form_texto", clear_on_submit=False):
-                texto_report = st.text_area("📋 Cole o report recebido:", height=150)
+                texto_report = st.text_area("📋 Cole o report recebido:", height=110)
 
                 c1, c2 = st.columns(2)
                 with c1:
-                    status_assinante_texto = st.toggle("⭐ Jogador é assinante?", key="ass_t")
+                    status_assinante_texto = st.toggle("⭐ Assinante?", key="ass_t")
                 with c2:
                     tipo_partida_texto = st.selectbox(
                         "🎮 Partida (Antijogo):",
@@ -138,43 +170,20 @@ with col_entrada:
                     )
                 submit_texto = st.form_submit_button("🔍 Executar Análise", use_container_width=True)
 
-            if submit_texto:
-                if auth.bloqueio_limite_convidado():
-                    pass
-                elif not texto_report.strip():
-                    st.toast("⚠️ Cole algum texto antes de analisar.", icon="⚠️")
-                else:
-                    with st.spinner("⚡ Zeus está analisando..."):
-                        try:
-                            texto_resposta = ai_service.analisar_com_groq(
-                                groq_client_texto, df_casos, texto_report, status_assinante_texto, tipo_partida_texto
-                            )
-
-                            st.session_state.ultimo_texto = texto_report
-                            st.session_state.ultima_recomendacao = texto_resposta
-                            st.session_state.arquivo_audio_atual = None
-                            st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
-                            st.session_state.analise_concluida = True
-                            auth.registrar_uso_convidado()
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Erro ao analisar texto: {e}")
-
-    with aba_audio:
-        with st.container(border=True):
+        with aba_audio:
             with st.form("form_audio", clear_on_submit=False):
                 arquivo_audio = st.file_uploader("🎧 Selecione o áudio (.wav, .mp3)", type=["wav", "mp3", "m4a", "ogg"], key=f"audio_uploader_{st.session_state.uploader_key}")
 
                 chat_complementar = st.text_area(
                     "💬 Chat/log complementar do mesmo jogador (opcional):",
-                    height=100,
+                    height=68,
                     key=f"chat_comp_{st.session_state.uploader_key}",
                     help="Se o jogador também ofendeu no chat, cole aqui. O Zeus analisa áudio e chat juntos."
                 )
 
                 c3, c4 = st.columns(2)
                 with c3:
-                    status_assinante_audio = st.toggle("⭐ Jogador é assinante?", key="ass_a")
+                    status_assinante_audio = st.toggle("⭐ Assinante?", key="ass_a")
                 with c4:
                     tipo_partida_audio = st.selectbox(
                         "🎮 Partida (Antijogo):",
@@ -182,40 +191,63 @@ with col_entrada:
                     )
                 submit_audio = st.form_submit_button("🎧 Transcrever e Julgar", use_container_width=True)
 
-            if submit_audio:
-                if auth.bloqueio_limite_convidado():
-                    pass
-                elif arquivo_audio is None:
-                    st.toast("⚠️ Faça o upload de um áudio.", icon="⚠️")
-                else:
-                    try:
-                        with st.spinner("1/2 ⚡ Transcrevendo áudio em alta velocidade..."):
-                            texto_transcrito = audio_service.transcrever_audio(groq_client_audio, arquivo_audio)
+    # ----- Processamento (fora do expander, para o indicador sempre ficar visível) -----
+    if submit_texto:
+        if auth.bloqueio_limite_convidado():
+            pass
+        elif not texto_report.strip():
+            st.toast("⚠️ Cole algum texto antes de analisar.", icon="⚠️")
+        else:
+            with st.spinner("⚡ Zeus está analisando..."):
+                try:
+                    texto_resposta = ai_service.analisar_com_groq(
+                        groq_client_texto, df_casos, texto_report, status_assinante_texto, tipo_partida_texto
+                    )
 
-                        texto_completo = texto_transcrito.strip()
-                        if chat_complementar.strip():
-                            texto_completo = (texto_completo + "\n" + chat_complementar.strip()).strip()
+                    st.session_state.ultimo_texto = texto_report
+                    st.session_state.ultima_recomendacao = texto_resposta
+                    st.session_state.arquivo_audio_atual = None
+                    st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
+                    st.session_state.analise_concluida = True
+                    auth.registrar_uso_convidado()
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao analisar texto: {e}")
 
-                        with st.spinner("2/2 🧠 Aplicando regras corporativas..."):
-                            if not texto_completo:
-                                st.session_state.ultimo_texto = ""
-                                st.session_state.ultima_recomendacao = "⚠️ A transcrição falhou ou não identificou voz inteligível no áudio."
-                            else:
-                                texto_recomendacao = ai_service.analisar_com_groq(
-                                    groq_client_texto, df_casos, texto_completo, status_assinante_audio, tipo_partida_audio
-                                )
+    if submit_audio:
+        if auth.bloqueio_limite_convidado():
+            pass
+        elif arquivo_audio is None:
+            st.toast("⚠️ Faça o upload de um áudio.", icon="⚠️")
+        else:
+            try:
+                with st.spinner("1/2 ⚡ Transcrevendo áudio em alta velocidade..."):
+                    texto_transcrito = audio_service.transcrever_audio(groq_client_audio, arquivo_audio)
 
-                                st.session_state.ultimo_texto = texto_completo
-                                st.session_state.ultima_recomendacao = texto_recomendacao
+                texto_completo = texto_transcrito.strip()
+                if chat_complementar.strip():
+                    texto_completo = (texto_completo + "\n" + chat_complementar.strip()).strip()
 
-                            st.session_state.arquivo_audio_atual = arquivo_audio
-                            st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
-                            st.session_state.analise_concluida = True
-                            auth.registrar_uso_convidado()
-                            st.rerun()
+                with st.spinner("2/2 🧠 Aplicando regras corporativas..."):
+                    if not texto_completo:
+                        st.session_state.ultimo_texto = ""
+                        st.session_state.ultima_recomendacao = "⚠️ A transcrição falhou ou não identificou voz inteligível no áudio."
+                    else:
+                        texto_recomendacao = ai_service.analisar_com_groq(
+                            groq_client_texto, df_casos, texto_completo, status_assinante_audio, tipo_partida_audio
+                        )
 
-                    except Exception as e:
-                        st.error(f"Erro fatal ao processar áudio: {e}")
+                        st.session_state.ultimo_texto = texto_completo
+                        st.session_state.ultima_recomendacao = texto_recomendacao
+
+                    st.session_state.arquivo_audio_atual = arquivo_audio
+                    st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
+                    st.session_state.analise_concluida = True
+                    auth.registrar_uso_convidado()
+                    st.rerun()
+
+            except Exception as e:
+                st.error(f"Erro fatal ao processar áudio: {e}")
 
     # ----- Leitura do resultado guardado -----
     toxicidade_extraida = ""
@@ -260,7 +292,7 @@ with col_entrada:
             st.markdown("### 🚨 Toxicidade Extraída")
             if ids_sel:
                 texto_final = '"' + " - ".join(frases[i]["t"].replace('"', "'") for i in ids_sel) + '"'
-                st.caption(f"{len(ids_sel)} frase(s) selecionada(s). Ajuste as caixinhas em “Contexto integral do caso”. Use o ícone no canto do quadro para copiar.")
+                st.caption(f"{len(ids_sel)} frase(s) selecionada(s). Ajuste as caixinhas em “Contexto integral do caso”. Copie pelo ícone no canto do quadro.")
                 _mostrar_codigo(texto_final)
             else:
                 st.info("Nenhuma frase selecionada. Marque as frases em “Contexto integral do caso”.")
@@ -271,6 +303,12 @@ with col_entrada:
                 f"<div style='background-color: #1e1e1e; padding: 15px; border-radius: 8px; line-height: 1.8; border-left: 4px solid #ff4b4b; color: #ff4b4b; font-weight: bold;'>{html.escape(toxicidade_extraida)}</div>",
                 unsafe_allow_html=True
             )
+
+    # ----- Conferência (fica na coluna esquerda para liberar espaço na direita) -----
+    if st.session_state.analise_concluida and detalhes_md:
+        with st.expander("🔎 Todas as ofensas detectadas (conferência)"):
+            st.caption("✅ = está na Toxicidade Extraída · ➖ = detectada, mas fora do campo (para não ficar longo)")
+            st.markdown(detalhes_md)
 
 with col_saida:
     if st.session_state.analise_concluida:
@@ -284,11 +322,6 @@ with col_saida:
             else:
                 st.success(veredito_final)
 
-                if detalhes_md:
-                    with st.expander("🔎 Todas as ofensas detectadas (conferência)"):
-                        st.caption("✅ = está na Toxicidade Extraída · ➖ = detectada, mas fora do campo (para não ficar longo)")
-                        st.markdown(detalhes_md)
-
                 if frases:
                     n_det = sum(1 for f in frases if f.get("d"))
                     st.markdown("**Contexto integral do caso**")
@@ -296,16 +329,16 @@ with col_saida:
 
                     cf1, cf2 = st.columns(2)
                     with cf1:
-                        so_detectadas = st.toggle("Mostrar só as detectadas", key="filtro_det")
+                        so_detectadas = st.toggle("Só as detectadas", key="filtro_det")
                     with cf2:
-                        st.button("↺ Restaurar seleção do Zeus", on_click=_restaurar_selecao, use_container_width=True)
+                        st.button("↺ Restaurar seleção", on_click=_restaurar_selecao, use_container_width=True)
 
                     aid = st.session_state.get("analise_id", 0)
                     ver = st.session_state.get("sel_ver", 0)
                     try:
-                        lista = st.container(height=560, key="lista_frases")
+                        lista = st.container(height=ALTURA_LISTA, key="lista_frases")
                     except TypeError:
-                        lista = st.container(height=560)
+                        lista = st.container(height=ALTURA_LISTA)
 
                     with lista:
                         for i, f in enumerate(frases):
@@ -329,7 +362,7 @@ with col_saida:
                     st.text_area(
                         label="Transcrição",
                         value=st.session_state.ultimo_texto,
-                        height=450,
+                        height=300,
                         disabled=True,
                         label_visibility="collapsed"
                     )

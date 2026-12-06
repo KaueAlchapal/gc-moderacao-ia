@@ -50,9 +50,9 @@ html { font-size: __ESCALA__px !important; }
 [data-testid="stSidebar"] { background: #0D1626 !important; border-right: 1px solid #1B2A44; }
 section[data-testid="stSidebar"][aria-expanded="true"] { width: 15rem !important; min-width: 15rem !important; max-width: 15rem !important; }
 [data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
-.zeus-titulo { text-align: center; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em; margin-top: -0.2rem; }
+.zeus-titulo { text-align: center; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em; margin-top: 0.2rem; }
 .zeus-titulo span { color: #3F7FBF; }
-.zeus-status { text-align: center; color: #5FCB9A; font-size: 0.85rem; margin-top: -0.4rem; }
+.zeus-status { text-align: center; color: #5FCB9A; font-size: 0.85rem; margin-top: 0; }
 
 /* Área principal: menos margem, mais espaço útil */
 div.block-container, [data-testid="stMainBlockContainer"] {
@@ -60,7 +60,7 @@ div.block-container, [data-testid="stMainBlockContainer"] {
     max-width: 100% !important;
 }
 [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] { gap: 0.65rem !important; }
-[data-testid="stMainBlockContainer"] h1 { font-size: 1.75rem !important; line-height: 1.2 !important; padding: 0 0 0.1rem 0 !important; font-weight: 700 !important; }
+[data-testid="stMainBlockContainer"] h1 { font-size: 1.75rem !important; line-height: 1.2 !important; padding: 0 0 0.45rem 0 !important; font-weight: 700 !important; }
 [data-testid="stMainBlockContainer"] h3 { font-size: 1.15rem !important; padding: 0.1rem 0 0.3rem 0 !important; font-weight: 600 !important; }
 
 /* Botões */

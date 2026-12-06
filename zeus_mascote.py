@@ -3,7 +3,7 @@ import html
 import re
 
 EXT_MASCOTE = "webp"      # se as imagens não carregarem no Streamlit Cloud, veja a nota no teste
-URL_BASE = "/app/static"
+URL_BASE = "app/static"
 TEMPO_SUCESSO_S = 8       # segundos de comemoração antes de voltar ao estado idle
 
 ARQUIVOS = {

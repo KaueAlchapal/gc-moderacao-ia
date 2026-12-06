@@ -1,5 +1,4 @@
 import streamlit as st
-import os
 import re
 import html
 import json
@@ -9,19 +8,51 @@ import auth
 import data_manager
 import ai_service
 import audio_service
+from zeus_mascote import ZeusAssistant, ZeusStateManager, CSS_MASCOTE
 
 # ---------------------------------------------------------------------------
-# Ajustes rápidos de tamanho (edite aqui)
+# Ajustes rápidos (edite aqui)
 # ---------------------------------------------------------------------------
 ESCALA_UI = 13.5     # fonte base em px (padrão do Streamlit = 16). Menor = tudo mais compacto.
 ALTURA_LISTA = 400   # altura (px) da lista de frases com caixinhas
 
+COR_NIVEL = {
+    "SEM PUNIÇÃO": "#2FB67C",
+    "ALERTA": "#3F7FBF",
+    "CARTÃO 1": "#D9A62E",
+    "CARTÃO 2": "#D9A62E",
+    "CARTÃO 3": "#E67E22",
+    "CARTÃO 4": "#E5533D",
+    "CARTÃO 5": "#E5533D",
+    "BAN": "#D62F3A",
+}
+
 st.set_page_config(page_title="Zeus AI - Moderação", page_icon="⚡", layout="wide")
 
-CSS = """
+CSS_TEMA = """
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
 /* Escala geral (equivale a diminuir o zoom do navegador) */
 html { font-size: __ESCALA__px !important; }
+
+/* Tipografia única */
+.stApp, .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+.stApp button, .stApp input, .stApp textarea {
+    font-family: 'Inter', 'Source Sans Pro', sans-serif !important;
+}
+
+/* Fundo com brilho sutil de azul no canto */
+.stApp { background: radial-gradient(1100px 520px at 88% -8%, rgba(63,127,191,0.16), transparent 62%), #0B1220 !important; }
+[data-testid="stHeader"] { background: transparent !important; }
+
+/* Barra lateral */
+[data-testid="stSidebar"] { background: #0D1626 !important; border-right: 1px solid #1B2A44; }
+section[data-testid="stSidebar"][aria-expanded="true"] { width: 15rem !important; min-width: 15rem !important; max-width: 15rem !important; }
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
+.zeus-titulo { text-align: center; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em; margin-top: -0.2rem; }
+.zeus-titulo span { color: #3F7FBF; }
+.zeus-status { text-align: center; color: #5FCB9A; font-size: 0.85rem; margin-top: -0.4rem; }
 
 /* Área principal: menos margem, mais espaço útil */
 div.block-container, [data-testid="stMainBlockContainer"] {
@@ -29,33 +60,59 @@ div.block-container, [data-testid="stMainBlockContainer"] {
     max-width: 100% !important;
 }
 [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] { gap: 0.65rem !important; }
-[data-testid="stMainBlockContainer"] h1 { font-size: 1.75rem !important; line-height: 1.2 !important; padding: 0 0 0.1rem 0 !important; }
-[data-testid="stMainBlockContainer"] h3 { font-size: 1.15rem !important; padding: 0.1rem 0 0.3rem 0 !important; }
+[data-testid="stMainBlockContainer"] h1 { font-size: 1.75rem !important; line-height: 1.2 !important; padding: 0 0 0.1rem 0 !important; font-weight: 700 !important; }
+[data-testid="stMainBlockContainer"] h3 { font-size: 1.15rem !important; padding: 0.1rem 0 0.3rem 0 !important; font-weight: 600 !important; }
 
-/* Barra lateral mais compacta */
-[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
+/* Botões */
+button[kind^="primary"] {
+    background: #3F7FBF !important; color: #fff !important; border: 1px solid #3F7FBF !important;
+    font-weight: 600 !important; border-radius: 10px !important;
+    transition: background 0.15s ease, transform 0.1s ease;
+}
+button[kind^="primary"]:hover { background: #5593D6 !important; border-color: #5593D6 !important; }
+button[kind^="primary"]:active { transform: scale(0.98); }
+button[kind^="secondary"] {
+    background: #111B2E !important; border: 1px solid #2B3F63 !important; border-radius: 10px !important;
+    transition: border-color 0.15s ease;
+}
+button[kind^="secondary"]:hover { border-color: #3F7FBF !important; color: #fff !important; }
 
-/* Botões e campos */
-div.stButton > button[kind="primary"] { background-color: #00AEEF !important; color: white !important; border: none !important; font-weight: bold !important; }
-div.stButton > button[kind="primary"]:hover { background-color: #008CBA !important; }
-div[data-testid="stForm"] { border-color: #333333; padding: 0.8rem !important; }
+/* Formulários, expanders e campos */
+div[data-testid="stForm"] { border-color: #22314D; border-radius: 12px; padding: 0.8rem !important; }
+[data-testid="stExpander"] { border-color: #22314D !important; border-radius: 12px !important; }
 div[data-testid="stTextArea"] textarea { font-size: 1rem !important; line-height: 1.4 !important; }
+
+/* Veredito com cor pela gravidade */
+.zeus-veredito {
+    display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0.8rem; border-radius: 10px;
+    background: rgba(255,255,255,0.04); border-left: 4px solid var(--c);
+}
+.zeus-rotulo { color: #9FB3CF; font-size: 0.85rem; }
+.zeus-badge {
+    display: inline-block; padding: 0.25rem 0.85rem; border-radius: 999px; background: var(--c);
+    color: #fff; font-weight: 700; letter-spacing: 0.04em; font-size: 1rem;
+}
 
 /* Lista de frases: compacta e legível */
 .st-key-lista_frases, .st-key-lista_frases [data-testid="stVerticalBlock"] { gap: 0.1rem !important; }
 div[data-testid="stCheckbox"] { min-height: 0 !important; }
 div[data-testid="stCheckbox"] p { font-size: 1rem !important; line-height: 1.35 !important; }
+.st-key-lista_frases::-webkit-scrollbar, .st-key-lista_frases *::-webkit-scrollbar { width: 8px; }
+.st-key-lista_frases::-webkit-scrollbar-thumb, .st-key-lista_frases *::-webkit-scrollbar-thumb { background: #2B3F63; border-radius: 8px; }
 
 /* Bloco da Toxicidade Extraída (texto corrido, com botão de copiar nativo) */
 div[data-testid="stCode"] pre, div[data-testid="stCode"] code {
-    font-family: "Source Sans Pro", sans-serif !important;
+    font-family: 'Inter', 'Source Sans Pro', sans-serif !important;
     font-size: 1rem !important;
     white-space: pre-wrap !important;
     word-break: break-word !important;
 }
 </style>
 """
-st.markdown(CSS.replace("__ESCALA__", str(ESCALA_UI)), unsafe_allow_html=True)
+st.markdown(
+    CSS_TEMA.replace("__ESCALA__", str(ESCALA_UI)).replace("</style>", CSS_MASCOTE + "</style>"),
+    unsafe_allow_html=True,
+)
 
 auth.inicializar_autenticacao()
 auth.verificar_acesso()
@@ -73,6 +130,7 @@ def resetar_app():
     st.session_state.ultima_recomendacao = ""
     st.session_state.arquivo_audio_atual = None
     st.session_state.uploader_key += 1
+    st.session_state.zeus_erro = None
     st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
 
 # ---------------------------------------------------------------------------
@@ -111,15 +169,19 @@ groq_client_audio = Groq(api_key=chave_groq_audio)
 groq_client_texto = Groq(api_key=chave_groq_texto)
 
 with st.sidebar:
-    col_logo1, col_logo2, col_logo3 = st.columns([1.5, 1, 1.5])
-    with col_logo2:
-        if os.path.exists("logo.png"):
-            st.image("logo.png", use_container_width=True)
+    # Mascote Zeus (estado calculado a partir do que realmente aconteceu)
+    slot_zeus = st.empty()
+    _estado, _msg = ZeusStateManager.estado_atual(
+        st.session_state.analise_concluida,
+        st.session_state.ultima_recomendacao,
+        st.session_state.get("zeus_erro"),
+    )
+    ZeusAssistant.renderizar(slot_zeus, _estado, _msg, st.session_state.get("analise_id", 0))
 
-    st.markdown("<h3 style='text-align: center; margin-top: -15px;' anchor=False>Zeus Control</h3>", unsafe_allow_html=True)
+    st.markdown("<div class='zeus-titulo'>ZEUS <span>CONTROL</span></div>", unsafe_allow_html=True)
 
     if st.session_state.is_admin:
-        st.markdown(f"<p style='text-align: center; color: #4CAF50; font-size: 0.9rem; margin-top: -10px;'>✅ Corporativo · {len(df_casos)} casos</p>", unsafe_allow_html=True)
+        st.markdown(f"<div class='zeus-status'>✅ Corporativo · {len(df_casos)} casos</div>", unsafe_allow_html=True)
     else:
         st.warning(f"👀 Convidado: {st.session_state.guest_uses}/2 usos")
 
@@ -168,7 +230,7 @@ with col_entrada:
                         "🎮 Partida (Antijogo):",
                         ["Não se aplica", "Ranked", "Lobby / GC Solo"], key="part_t"
                     )
-                submit_texto = st.form_submit_button("🔍 Executar Análise", use_container_width=True)
+                submit_texto = st.form_submit_button("🔍 Executar Análise", type="primary", use_container_width=True)
 
         with aba_audio:
             with st.form("form_audio", clear_on_submit=False):
@@ -189,7 +251,7 @@ with col_entrada:
                         "🎮 Partida (Antijogo):",
                         ["Não se aplica", "Ranked", "Lobby / GC Solo"], key="part_a"
                     )
-                submit_audio = st.form_submit_button("🎧 Transcrever e Julgar", use_container_width=True)
+                submit_audio = st.form_submit_button("🎧 Transcrever e Julgar", type="primary", use_container_width=True)
 
     # ----- Processamento (fora do expander, para o indicador sempre ficar visível) -----
     if submit_texto:
@@ -198,6 +260,8 @@ with col_entrada:
         elif not texto_report.strip():
             st.toast("⚠️ Cole algum texto antes de analisar.", icon="⚠️")
         else:
+            st.session_state.zeus_erro = None
+            ZeusAssistant.renderizar(slot_zeus, "thinking", "Analisando o texto…", "proc")
             with st.spinner("⚡ Zeus está analisando..."):
                 try:
                     texto_resposta = ai_service.analisar_com_groq(
@@ -212,6 +276,9 @@ with col_entrada:
                     auth.registrar_uso_convidado()
                     st.rerun()
                 except Exception as e:
+                    _m = ZeusStateManager.mensagem_erro(e)
+                    st.session_state.zeus_erro = _m
+                    ZeusAssistant.renderizar(slot_zeus, "alert", _m, "erro")
                     st.error(f"Erro ao analisar texto: {e}")
 
     if submit_audio:
@@ -220,7 +287,9 @@ with col_entrada:
         elif arquivo_audio is None:
             st.toast("⚠️ Faça o upload de um áudio.", icon="⚠️")
         else:
+            st.session_state.zeus_erro = None
             try:
+                ZeusAssistant.renderizar(slot_zeus, "thinking", "Transcrevendo o áudio…", "proc")
                 with st.spinner("1/2 ⚡ Transcrevendo áudio em alta velocidade..."):
                     texto_transcrito = audio_service.transcrever_audio(groq_client_audio, arquivo_audio)
 
@@ -228,6 +297,7 @@ with col_entrada:
                 if chat_complementar.strip():
                     texto_completo = (texto_completo + "\n" + chat_complementar.strip()).strip()
 
+                ZeusAssistant.renderizar(slot_zeus, "thinking", "Aplicando as regras…", "proc")
                 with st.spinner("2/2 🧠 Aplicando regras corporativas..."):
                     if not texto_completo:
                         st.session_state.ultimo_texto = ""
@@ -247,6 +317,9 @@ with col_entrada:
                     st.rerun()
 
             except Exception as e:
+                _m = ZeusStateManager.mensagem_erro(e)
+                st.session_state.zeus_erro = _m
+                ZeusAssistant.renderizar(slot_zeus, "alert", _m, "erro")
                 st.error(f"Erro fatal ao processar áudio: {e}")
 
     # ----- Leitura do resultado guardado -----
@@ -300,7 +373,7 @@ with col_entrada:
         with st.container(border=True):
             st.markdown("### 🚨 Toxicidade Extraída")
             st.markdown(
-                f"<div style='background-color: #1e1e1e; padding: 15px; border-radius: 8px; line-height: 1.8; border-left: 4px solid #ff4b4b; color: #ff4b4b; font-weight: bold;'>{html.escape(toxicidade_extraida)}</div>",
+                f"<div style='background-color: #111B2E; padding: 15px; border-radius: 8px; line-height: 1.8; border-left: 4px solid #E5533D; color: #F29A8E; font-weight: 600;'>{html.escape(toxicidade_extraida)}</div>",
                 unsafe_allow_html=True
             )
 
@@ -320,7 +393,20 @@ with col_saida:
             if not st.session_state.ultimo_texto.strip():
                 st.warning(veredito_final)
             else:
-                st.success(veredito_final)
+                m_nivel = re.match(r"\s*Recomendo \*\*(.+?)\*\*\s*(.*)", veredito_final, re.S)
+                if m_nivel:
+                    nivel_txt = m_nivel.group(1).strip()
+                    resto = m_nivel.group(2).strip()
+                    cor = COR_NIVEL.get(nivel_txt.upper(), "#3F7FBF")
+                    st.markdown(
+                        f"<div class='zeus-veredito' style='--c:{cor}'><span class='zeus-rotulo'>Recomendação do Zeus</span>"
+                        f"<span class='zeus-badge'>{html.escape(nivel_txt)}</span></div>",
+                        unsafe_allow_html=True
+                    )
+                    if resto:
+                        st.markdown(resto)
+                else:
+                    st.warning(veredito_final)
 
                 if frases:
                     n_det = sum(1 for f in frases if f.get("d"))

@@ -1,13 +1,16 @@
 import streamlit as st
+import os
 import re
 import html
 import json
+import time
 from groq import Groq
 
 import auth
 import data_manager
 import ai_service
 import audio_service
+import zeus_metricas as metricas
 from zeus_mascote import ZeusAssistant, ZeusStateManager, CSS_MASCOTE
 
 # ---------------------------------------------------------------------------
@@ -15,6 +18,7 @@ from zeus_mascote import ZeusAssistant, ZeusStateManager, CSS_MASCOTE
 # ---------------------------------------------------------------------------
 ESCALA_UI = 13.5     # fonte base em px (padrão do Streamlit = 16). Menor = tudo mais compacto.
 ALTURA_LISTA = 400   # altura (px) da lista de frases com caixinhas
+README_URL = "https://github.com/KaueAlchapal/gc-moderacao-ia/blob/main/README.md"
 
 COR_NIVEL = {
     "SEM PUNIÇÃO": "#2FB67C",
@@ -27,7 +31,11 @@ COR_NIVEL = {
     "BAN": "#D62F3A",
 }
 
-st.set_page_config(page_title="Zeus AI - Moderação", page_icon="⚡", layout="wide")
+st.set_page_config(
+    page_title="Zeus - IA Moderadora de CX",
+    page_icon="logo.png" if os.path.exists("logo.png") else None,
+    layout="wide",
+)
 
 CSS_TEMA = """
 <style>
@@ -52,7 +60,12 @@ section[data-testid="stSidebar"][aria-expanded="true"] { width: 15rem !important
 [data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: 0.6rem !important; }
 .zeus-titulo { text-align: center; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.04em; margin-top: 0.2rem; }
 .zeus-titulo span { color: #3F7FBF; }
-.zeus-status { text-align: center; color: #5FCB9A; font-size: 0.85rem; margin-top: 0; }
+.zeus-sub { text-align: center; color: #8FA3BF; font-size: 0.78rem; margin-top: -0.1rem; }
+.zeus-kpis { display: grid; gap: 0.5rem; margin-top: 0.2rem; }
+.zeus-kpi { background: rgba(255,255,255,0.04); border: 1px solid #1F2E4A; border-radius: 10px; padding: 0.5rem 0.75rem; }
+.zeus-kpi .k-rot { color: #8FA3BF; font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase; }
+.zeus-kpi .k-val { font-size: 1.15rem; font-weight: 700; color: #E8EEF7; line-height: 1.25; }
+.zeus-nota { text-align: center; color: #5F7391; font-size: 0.7rem; margin-top: 0.25rem; }
 
 /* Área principal: menos margem, mais espaço útil */
 div.block-container, [data-testid="stMainBlockContainer"] {
@@ -71,11 +84,11 @@ button[kind^="primary"] {
 }
 button[kind^="primary"]:hover { background: #5593D6 !important; border-color: #5593D6 !important; }
 button[kind^="primary"]:active { transform: scale(0.98); }
-button[kind^="secondary"] {
+button[kind^="secondary"], a[data-testid^="stBaseLinkButton"] {
     background: #111B2E !important; border: 1px solid #2B3F63 !important; border-radius: 10px !important;
-    transition: border-color 0.15s ease;
+    color: #E8EEF7 !important; transition: border-color 0.15s ease;
 }
-button[kind^="secondary"]:hover { border-color: #3F7FBF !important; color: #fff !important; }
+button[kind^="secondary"]:hover, a[data-testid^="stBaseLinkButton"]:hover { border-color: #3F7FBF !important; color: #fff !important; }
 
 /* Formulários, expanders e campos */
 div[data-testid="stForm"] { border-color: #22314D; border-radius: 12px; padding: 0.8rem !important; }
@@ -92,6 +105,17 @@ div[data-testid="stTextArea"] textarea { font-size: 1rem !important; line-height
     display: inline-block; padding: 0.25rem 0.85rem; border-radius: 999px; background: var(--c);
     color: #fff; font-weight: 700; letter-spacing: 0.04em; font-size: 1rem;
 }
+
+/* Cartão de tempo ganho */
+.zeus-ganho {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    padding: 0.75rem 1rem; border-radius: 12px;
+    background: linear-gradient(135deg, rgba(47,182,124,0.14), rgba(63,127,191,0.10));
+    border: 1px solid rgba(47,182,124,0.35);
+}
+.zeus-ganho .g-rot { color: #9FB3CF; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.zeus-ganho .g-val { font-size: 1.45rem; font-weight: 700; color: #5FCB9A; line-height: 1.15; }
+.zeus-ganho .g-dir { text-align: right; }
 
 /* Lista de frases: compacta e legível */
 .st-key-lista_frases, .st-key-lista_frases [data-testid="stVerticalBlock"] { gap: 0.1rem !important; }
@@ -133,6 +157,7 @@ def resetar_app():
     st.session_state.zeus_erro = None
     st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
     st.session_state.audio_descartes = []
+    st.session_state.metrica_caso = None
 
 # ---------------------------------------------------------------------------
 # Seleção de frases (Toxicidade Extraída)
@@ -157,13 +182,18 @@ def _mostrar_codigo(texto):
     except TypeError:
         st.code(texto, language=None)
 
+def _guardar_metrica(tempo_zeus_s, tempo_manual_s, base):
+    """Guarda a métrica do caso atual e alimenta os indicadores da equipe."""
+    st.session_state.metrica_caso = {"zeus_s": tempo_zeus_s, "manual_s": tempo_manual_s, "base": base}
+    metricas.registrar(tempo_zeus_s, tempo_manual_s)
+
 df_casos = data_manager.carregar_csv()
 
 chave_groq_audio = st.secrets.get("GROQ_API_KEY_AUDIO")
 chave_groq_texto = st.secrets.get("GROQ_API_KEY_TEXT")
 
 if not chave_groq_audio or not chave_groq_texto:
-    st.error("⚠️ Chaves da Groq não encontradas! Configure GROQ_API_KEY_AUDIO e GROQ_API_KEY_TEXT nos Secrets.")
+    st.error("Chaves da Groq não encontradas! Configure GROQ_API_KEY_AUDIO e GROQ_API_KEY_TEXT nos Secrets.")
     st.stop()
 
 groq_client_audio = Groq(api_key=chave_groq_audio)
@@ -179,33 +209,34 @@ with st.sidebar:
     )
     ZeusAssistant.renderizar(slot_zeus, _estado, _msg, st.session_state.get("analise_id", 0))
 
-    st.markdown("<div class='zeus-titulo'>ZEUS <span>CONTROL</span></div>", unsafe_allow_html=True)
+    st.markdown(
+        "<div class='zeus-titulo'>ZEUS <span>IA</span></div>"
+        "<div class='zeus-sub'>Moderação inteligente · CX</div>",
+        unsafe_allow_html=True,
+    )
 
-    if st.session_state.is_admin:
-        st.markdown(f"<div class='zeus-status'>✅ Corporativo · {len(df_casos)} casos</div>", unsafe_allow_html=True)
-    else:
-        st.warning(f"👀 Convidado: {st.session_state.guest_uses}/2 usos")
+    _r = metricas.resumo()
+    _media = metricas.formatar_duracao(_r["media_s"]) if _r["media_s"] is not None else "—"
+    st.markdown(
+        "<div class='zeus-kpis'>"
+        f"<div class='zeus-kpi'><div class='k-rot'>Tempo médio de análise</div><div class='k-val'>{_media}</div></div>"
+        f"<div class='zeus-kpi'><div class='k-rot'>Análises realizadas</div><div class='k-val'>{_r['analises']}</div></div>"
+        f"<div class='zeus-kpi'><div class='k-rot'>Tempo economizado</div><div class='k-val'>{metricas.formatar_duracao(_r['economia_s'])}</div></div>"
+        "</div>"
+        "<div class='zeus-nota'>Equipe · desde o último reinício do sistema</div>",
+        unsafe_allow_html=True,
+    )
+
+    if not st.session_state.is_admin:
+        st.warning(f"Convidado: {st.session_state.guest_uses}/2 usos")
 
     st.divider()
 
-    if st.button("🔄 Nova Análise", type="primary", use_container_width=True):
+    if st.button(":material/add_circle: Nova análise", type="primary", use_container_width=True):
         resetar_app()
         st.rerun()
 
-    if st.session_state.is_admin and st.session_state.analise_concluida and st.session_state.ultimo_texto:
-        st.divider()
-        st.markdown("### 🧠 Treinar IA (ML)")
-        st.caption("Punição real aplicada:")
-
-        punicao_real = st.selectbox(
-            "Veredito:",
-            ["SEM PUNIÇÃO", "Alerta", "Cartão 1", "Cartão 2", "Cartão 3", "Cartão 4", "Cartão 5", "BAN"],
-            label_visibility="collapsed"
-        )
-
-        if st.button("💾 Salvar", use_container_width=True):
-            data_manager.salvar_feedback(st.session_state.ultimo_texto, punicao_real)
-            st.toast("✅ Caso salvo com sucesso na base de ML!", icon="🚀")
+    st.link_button(":material/menu_book: Saiba mais sobre o Zeus", README_URL, use_container_width=True)
 
 col_entrada, col_saida = st.columns([1, 1.3], gap="medium")
 
@@ -216,29 +247,36 @@ with col_entrada:
     concluida = st.session_state.analise_concluida
 
     # Depois da análise, o formulário recolhe e a Toxicidade Extraída sobe para o topo
-    with st.expander("📥 Dados do caso" + (" (clique para editar)" if concluida else ""), expanded=not concluida):
-        aba_texto, aba_audio = st.tabs(["📝 Analisar Chat/Log", "🎧 Transcrever Áudio"])
+    with st.expander(
+        ":material/folder_open: Dados do caso" + (" (clique para editar)" if concluida else ""),
+        expanded=not concluida,
+    ):
+        aba_texto, aba_audio = st.tabs([":material/forum: Analisar Chat/Log", ":material/graphic_eq: Transcrever Áudio"])
 
         with aba_texto:
             with st.form("form_texto", clear_on_submit=False):
-                texto_report = st.text_area("📋 Cole o report recebido:", height=110)
+                texto_report = st.text_area(":material/description: Cole o report recebido:", height=110)
 
                 c1, c2 = st.columns(2)
                 with c1:
-                    status_assinante_texto = st.toggle("⭐ Assinante?", key="ass_t")
+                    status_assinante_texto = st.toggle(":material/star: Assinante?", key="ass_t")
                 with c2:
                     tipo_partida_texto = st.selectbox(
-                        "🎮 Partida (Antijogo):",
+                        ":material/sports_esports: Partida (Antijogo):",
                         ["Não se aplica", "Ranked", "Lobby / GC Solo"], key="part_t"
                     )
-                submit_texto = st.form_submit_button("🔍 Executar Análise", type="primary", use_container_width=True)
+                submit_texto = st.form_submit_button(":material/search: Executar análise", type="primary", use_container_width=True)
 
         with aba_audio:
             with st.form("form_audio", clear_on_submit=False):
-                arquivo_audio = st.file_uploader("🎧 Selecione o áudio (.wav, .mp3)", type=["wav", "mp3", "m4a", "ogg"], key=f"audio_uploader_{st.session_state.uploader_key}")
+                arquivo_audio = st.file_uploader(
+                    ":material/headphones: Selecione o áudio (.wav, .mp3)",
+                    type=["wav", "mp3", "m4a", "ogg"],
+                    key=f"audio_uploader_{st.session_state.uploader_key}",
+                )
 
                 chat_complementar = st.text_area(
-                    "💬 Chat/log complementar do mesmo jogador (opcional):",
+                    ":material/chat: Chat/log complementar do mesmo jogador (opcional):",
                     height=68,
                     key=f"chat_comp_{st.session_state.uploader_key}",
                     help="Se o jogador também ofendeu no chat, cole aqui. O Zeus analisa áudio e chat juntos."
@@ -246,28 +284,31 @@ with col_entrada:
 
                 c3, c4 = st.columns(2)
                 with c3:
-                    status_assinante_audio = st.toggle("⭐ Assinante?", key="ass_a")
+                    status_assinante_audio = st.toggle(":material/star: Assinante?", key="ass_a")
                 with c4:
                     tipo_partida_audio = st.selectbox(
-                        "🎮 Partida (Antijogo):",
+                        ":material/sports_esports: Partida (Antijogo):",
                         ["Não se aplica", "Ranked", "Lobby / GC Solo"], key="part_a"
                     )
-                submit_audio = st.form_submit_button("🎧 Transcrever e Julgar", type="primary", use_container_width=True)
+                submit_audio = st.form_submit_button(":material/graphic_eq: Transcrever e julgar", type="primary", use_container_width=True)
 
     # ----- Processamento (fora do expander, para o indicador sempre ficar visível) -----
     if submit_texto:
         if auth.bloqueio_limite_convidado():
             pass
         elif not texto_report.strip():
-            st.toast("⚠️ Cole algum texto antes de analisar.", icon="⚠️")
+            st.toast("Cole algum texto antes de analisar.", icon=":material/warning:")
         else:
             st.session_state.zeus_erro = None
             ZeusAssistant.renderizar(slot_zeus, "thinking", "Analisando o texto…", "proc")
-            with st.spinner("⚡ Zeus está analisando..."):
+            with st.spinner("Zeus está analisando..."):
                 try:
+                    t0 = time.perf_counter()
                     texto_resposta = ai_service.analisar_com_groq(
                         groq_client_texto, df_casos, texto_report, status_assinante_texto, tipo_partida_texto
                     )
+                    tempo_zeus = time.perf_counter() - t0
+                    _guardar_metrica(tempo_zeus, metricas.estimar_tempo_manual(texto=texto_report), "tempo de leitura do texto")
 
                     st.session_state.ultimo_texto = texto_report
                     st.session_state.ultima_recomendacao = texto_resposta
@@ -287,14 +328,18 @@ with col_entrada:
         if auth.bloqueio_limite_convidado():
             pass
         elif arquivo_audio is None:
-            st.toast("⚠️ Faça o upload de um áudio.", icon="⚠️")
+            st.toast("Faça o upload de um áudio.", icon=":material/warning:")
         else:
             st.session_state.zeus_erro = None
             try:
+                t0 = time.perf_counter()
                 ZeusAssistant.renderizar(slot_zeus, "thinking", "Transcrevendo o áudio…", "proc")
                 descartes_audio = []
-                with st.spinner("1/2 ⚡ Transcrevendo áudio em alta velocidade..."):
-                    texto_transcrito = audio_service.transcrever_audio(groq_client_audio, arquivo_audio, descartes_audio)
+                info_audio = {}
+                with st.spinner("1/2 Transcrevendo o áudio em alta velocidade..."):
+                    texto_transcrito = audio_service.transcrever_audio(
+                        groq_client_audio, arquivo_audio, descartes_audio, info_audio
+                    )
                 st.session_state.audio_descartes = descartes_audio
 
                 texto_completo = texto_transcrito.strip()
@@ -302,14 +347,26 @@ with col_entrada:
                     texto_completo = (texto_completo + "\n" + chat_complementar.strip()).strip()
 
                 ZeusAssistant.renderizar(slot_zeus, "thinking", "Aplicando as regras…", "proc")
-                with st.spinner("2/2 🧠 Aplicando regras corporativas..."):
+                with st.spinner("2/2 Aplicando as regras corporativas..."):
                     if not texto_completo:
                         st.session_state.ultimo_texto = ""
-                        st.session_state.ultima_recomendacao = "⚠️ A transcrição falhou ou não identificou voz inteligível no áudio."
+                        st.session_state.ultima_recomendacao = "A transcrição falhou ou não identificou voz inteligível no áudio."
+                        st.session_state.metrica_caso = None
                     else:
                         texto_recomendacao = ai_service.analisar_com_groq(
-                            groq_client_texto, df_casos, texto_completo, status_assinante_audio, tipo_partida_audio
+                            groq_client_audio if False else groq_client_texto,
+                            df_casos, texto_completo, status_assinante_audio, tipo_partida_audio
                         )
+                        tempo_zeus = time.perf_counter() - t0
+
+                        duracao = info_audio.get("duracao_s")
+                        manual = metricas.estimar_tempo_manual(duracao_audio_s=duracao)
+                        base = "tempo de ouvir o áudio completo"
+                        if chat_complementar.strip():
+                            manual += metricas.estimar_tempo_manual(texto=chat_complementar)
+                            base = "tempo de ouvir o áudio e ler o chat"
+                        if duracao:
+                            _guardar_metrica(tempo_zeus, manual, base)
 
                         st.session_state.ultimo_texto = texto_completo
                         st.session_state.ultima_recomendacao = texto_recomendacao
@@ -346,7 +403,7 @@ with col_entrada:
     veredito_final = recomendacao_bruta.strip()
 
     if not veredito_final and st.session_state.analise_concluida:
-        veredito_final = "⚠️ O modelo falhou a gerar o laudo ou retornou um valor nulo. Tente executar a análise novamente."
+        veredito_final = "O modelo falhou a gerar o laudo ou retornou um valor nulo. Tente executar a análise novamente."
     elif re.search(r"(^|\n)\s*---\s*(\n|$)", veredito_final):
         partes = re.split(r"\n?\s*---\s*\n?", veredito_final, maxsplit=1)
         linha_tox = re.sub(r"^\s*TOXICIDADE(\s+EXTRA[ÍI]DA)?\s*:\s*", "", partes[0], flags=re.IGNORECASE).strip()
@@ -366,7 +423,7 @@ with col_entrada:
     if st.session_state.analise_concluida and frases:
         ids_sel = sorted(i for i in st.session_state.get("sel_ids", set()) if i < len(frases))
         with st.container(border=True):
-            st.markdown("### 🚨 Toxicidade Extraída")
+            st.markdown("### :material/report: Toxicidade extraída")
             if ids_sel:
                 texto_final = '"' + " - ".join(frases[i]["t"].replace('"', "'") for i in ids_sel) + '"'
                 st.caption(f"{len(ids_sel)} frase(s) selecionada(s). Ajuste as caixinhas em “Contexto integral do caso”. Copie pelo ícone no canto do quadro.")
@@ -375,7 +432,7 @@ with col_entrada:
                 st.info("Nenhuma frase selecionada. Marque as frases em “Contexto integral do caso”.")
     elif st.session_state.analise_concluida and toxicidade_extraida:
         with st.container(border=True):
-            st.markdown("### 🚨 Toxicidade Extraída")
+            st.markdown("### :material/report: Toxicidade extraída")
             st.markdown(
                 f"<div style='background-color: #111B2E; padding: 15px; border-radius: 8px; line-height: 1.8; border-left: 4px solid #E5533D; color: #F29A8E; font-weight: 600;'>{html.escape(toxicidade_extraida)}</div>",
                 unsafe_allow_html=True
@@ -383,13 +440,13 @@ with col_entrada:
 
     # ----- Conferência (fica na coluna esquerda para liberar espaço na direita) -----
     if st.session_state.analise_concluida and detalhes_md:
-        with st.expander("🔎 Todas as ofensas detectadas (conferência)"):
+        with st.expander(":material/fact_check: Todas as ofensas detectadas (conferência)"):
             st.caption("✅ = está na Toxicidade Extraída · ➖ = detectada, mas fora do campo (para não ficar longo)")
             st.markdown(detalhes_md)
-            
-        # ----- Trechos que o filtro de áudio descartou (transparência) -----
+
+    # ----- Trechos que o filtro de áudio descartou (transparência) -----
     if st.session_state.analise_concluida and st.session_state.get("audio_descartes"):
-        with st.expander(f"🎧 Trechos descartados no áudio ({len(st.session_state.audio_descartes)})"):
+        with st.expander(f":material/filter_alt: Trechos descartados no áudio ({len(st.session_state.audio_descartes)})"):
             st.caption("O filtro removeu estes trechos por baixa confiança ou suspeita de alucinação. Confira se falta algo importante.")
             for d in st.session_state.audio_descartes:
                 st.markdown(f"- {_md(d)}")
@@ -397,7 +454,7 @@ with col_entrada:
 with col_saida:
     if st.session_state.analise_concluida:
         with st.container(border=True):
-            st.markdown("### 📢 Veredito do Zeus")
+            st.markdown("### :material/gavel: Veredito do Zeus")
             if st.session_state.arquivo_audio_atual is not None:
                 st.audio(st.session_state.arquivo_audio_atual)
 
@@ -428,7 +485,7 @@ with col_saida:
                     with cf1:
                         so_detectadas = st.toggle("Só as detectadas", key="filtro_det")
                     with cf2:
-                        st.button("↺ Restaurar seleção", on_click=_restaurar_selecao, use_container_width=True)
+                        st.button(":material/restart_alt: Restaurar seleção", on_click=_restaurar_selecao, use_container_width=True)
 
                     aid = st.session_state.get("analise_id", 0)
                     ver = st.session_state.get("sel_ver", 0)
@@ -463,7 +520,24 @@ with col_saida:
                         disabled=True,
                         label_visibility="collapsed"
                     )
+
+        # ----- Tempo ganho com o Zeus -----
+        _met = st.session_state.get("metrica_caso")
+        if _met:
+            _ganho = metricas.calcular_ganho(_met["zeus_s"], _met["manual_s"])
+            if _ganho:
+                st.markdown(
+                    "<div class='zeus-ganho'>"
+                    f"<div><div class='g-rot'>Tempo ganho com o Zeus</div><div class='g-val'>{metricas.formatar_duracao(_ganho['economia_s'])}</div></div>"
+                    f"<div class='g-dir'><div class='g-rot'>Otimização</div><div class='g-val'>{_ganho['percentual']:.0f}%</div></div>"
+                    "</div>",
+                    unsafe_allow_html=True,
+                )
+                st.caption(
+                    f"Zeus: {metricas.formatar_duracao(_met['zeus_s'])} · análise manual estimada: "
+                    f"{metricas.formatar_duracao(_met['manual_s'])} ({_met['base']})."
+                )
     else:
         with st.container(border=True):
-            st.markdown("### ⏳ Aguardando caso...")
-            st.write("Insira um report em texto ou um ficheiro de áudio no painel ao lado para ver o veredito do Zeus aparecer aqui!")
+            st.markdown("### :material/hourglass_empty: Aguardando caso...")
+            st.write("Insira um report em texto ou um arquivo de áudio no painel ao lado para ver o veredito do Zeus aparecer aqui.")

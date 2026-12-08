@@ -225,7 +225,7 @@ def _colapsar_loops(linhas, descartados):
     return saida
 
 
-def transcrever_audio(groq_client, arquivo_audio, descartados=None):
+def transcrever_audio(groq_client, arquivo_audio, descartados=None, info=None):
     """Devolve a transcrição (um segmento por linha). Se uma lista for passada em 'descartados',
     ela recebe os trechos que o filtro removeu, para conferência."""
     if descartados is None:
@@ -238,6 +238,8 @@ def transcrever_audio(groq_client, arquivo_audio, descartados=None):
 
     try:
         audio = AudioSegment.from_file(caminho)
+        if info is not None:
+            info["duracao_s"] = len(audio) / 1000.0
         audio = audio.set_frame_rate(16000).set_channels(1).set_sample_width(2)  # 16 kHz, mono, 16 bits
         if audio.dBFS == float("-inf"):
             return ""

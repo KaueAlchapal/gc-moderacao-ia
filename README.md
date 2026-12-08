@@ -150,22 +150,6 @@ streamlit run app.py
 
 O FFmpeg precisa estar instalado no sistema. A interface usa recursos de versões recentes do Streamlit, como ícones Material e contêineres com chave.
 
-### Credenciais
-
-As credenciais ficam em `.streamlit/secrets.toml`, que não é versionado, ou nos Secrets do Streamlit Cloud:
-
-```toml
-GROQ_API_KEY_AUDIO = "..."
-GROQ_API_KEY_TEXT  = "..."
-SENHA_ZEUS         = "..."
-```
-
-### Streamlit Cloud
-
-1. Conectar o repositório e informar os Secrets.
-2. Manter o `ffmpeg` no `packages.txt`.
-3. Após alterar o `config.toml`, reiniciar o app em Manage app → Reboot app.
-
 ### Manter o app ativo
 
 O workflow do GitHub Actions visita o app a cada 3 horas. Ele depende do segredo `APP_URL` (endereço do app), cadastrado em Settings → Secrets and variables → Actions.

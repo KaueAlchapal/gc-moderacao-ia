@@ -4,11 +4,12 @@ import re
 import tempfile
 import time
 
+import numpy as np
 from pydub import AudioSegment
 from pydub.effects import normalize
 
 MODELO_WHISPER = "whisper-large-v3"
-CHUNK_ALVO_MS = 4 * 60 * 1000   # ~4 min por pedaço (16 kHz mono 16 bits = ~7,7 MB)
+CHUNK_ALVO_MS = 90 * 1000       # ~1,5 min por pedaço (o Whisper perde menos trechos em áudios curtos)
 JANELA_BUSCA_MS = 10_000        # procura um ponto de baixo volume antes do corte
 PASSO_MS = 250
 PAD_FALA_MS = 400               # folga ao redor de cada trecho de voz
@@ -16,6 +17,7 @@ GAP_ENTRE_FALAS_MS = 300        # silêncio curto colocado entre trechos de voz
 
 PROMPT_WHISPER = "Beleza, pessoal. Podem vir, estamos prontos! Bora jogar, vamos lá?"
 
+# Frases que o Whisper costuma "inventar" em ruído/silêncio
 ALUCINACOES = re.compile(
     r"(transcri\w*\s+literal|sem\s+censura|gracias\s+por\s+ver|obrigad[oa]\s+por\s+(assistir|ver)|"
     r"legendas?\s+pel[oa]|inscreva-se|subscribe|thanks\s+for\s+watching|amara\.org|"
@@ -23,12 +25,42 @@ ALUCINACOES = re.compile(
     re.IGNORECASE,
 )
 
-# Repetições destes termos NUNCA são removidas (a contagem importa para a punição)
+# Trechos com estes termos NUNCA são descartados (para moderação, não perder ofensa é prioridade)
 TERMOS_PRESERVAR = re.compile(
     r"(macac|mangac|mono|negr|pret[oa]|viad|veado|puta|fdp|vtnc|arromb|retard|estupr|estrup|"
-    r"favelad|chimpanz|gorila|nazi|hitler|merda|caralho|porra|mata|matar)",
+    r"favel|pobre|gord[oa]|chimpanz|gorila|neandertal|primata|nazi|hitler|nigg|monkey|"
+    r"merda|bosta|caralho|porra|mata|matar|idiota|lixo|animal|burro)",
     re.IGNORECASE,
 )
+
+
+# ---------------------------------------------------------------------------
+# Volume: sobe falas baixas em relação às altas (sem amplificar o ruído de fundo)
+# ---------------------------------------------------------------------------
+def _nivelar_volume(audio):
+    try:
+        amostras = np.array(audio.get_array_of_samples(), dtype=np.float32)
+        sr = audio.frame_rate
+        janela = max(1, int(sr * 0.25))
+        n = amostras.size // janela
+        if n < 4:
+            return audio
+        blocos = amostras[: n * janela].reshape(n, janela)
+        rms = np.sqrt(np.mean(blocos ** 2, axis=1)) + 1e-9
+        nivel = 20 * np.log10(rms / 32768.0)
+        piso = np.percentile(nivel, 10)
+        alvo = np.percentile(nivel, 90) - 4.0
+        ganho_db = np.clip(alvo - nivel, 0.0, 18.0)
+        ganho_db = np.where(nivel < piso + 8.0, 0.0, ganho_db)   # ruído de fundo não é amplificado
+        ganho_db = np.pad(ganho_db, 1, mode="edge")
+        ganho_db = np.convolve(ganho_db, np.ones(3) / 3, mode="valid")
+        centros = (np.arange(n) + 0.5) * janela
+        ganho_lin = (10 ** (ganho_db / 20.0)).astype(np.float32)
+        ganho = np.interp(np.arange(amostras.size), centros, ganho_lin).astype(np.float32)
+        saida = np.clip(amostras * ganho, -32768, 32767).astype(np.int16)
+        return AudioSegment(data=saida.tobytes(), sample_width=2, frame_rate=sr, channels=1)
+    except Exception:
+        return audio  # em caso de qualquer problema, segue com o áudio original
 
 
 # ---------------------------------------------------------------------------
@@ -56,11 +88,19 @@ def _somente_voz(audio):
     if not trechos:
         return audio
 
-    resultado = AudioSegment.empty()
-    gap = AudioSegment.silent(duration=GAP_ENTRE_FALAS_MS, frame_rate=audio.frame_rate)
+    # Aplica a folga e junta trechos que se sobrepõem (evita enviar o mesmo áudio duas vezes)
+    juntos = []
     for ini, fim in trechos:
         ini = max(ini - PAD_FALA_MS, 0)
         fim = min(fim + PAD_FALA_MS, len(audio))
+        if juntos and ini <= juntos[-1][1]:
+            juntos[-1][1] = max(juntos[-1][1], fim)
+        else:
+            juntos.append([ini, fim])
+
+    resultado = AudioSegment.empty()
+    gap = AudioSegment.silent(duration=GAP_ENTRE_FALAS_MS, frame_rate=audio.frame_rate)
+    for ini, fim in juntos:
         resultado += audio[ini:fim] + gap
     return resultado if len(resultado) > 1000 else audio
 
@@ -107,21 +147,26 @@ def _obter_segmentos(resp):
     return segs
 
 
-def _segmento_valido(seg):
+def _avaliar_segmento(seg):
+    """Devolve (manter?, motivo, texto). Só descarta com bastante certeza."""
     texto = (_g(seg, "text", "") or "").strip()
-    if not texto or ALUCINACOES.search(texto):
-        return False
+    if not texto:
+        return False, "vazio", texto
+    if ALUCINACOES.search(texto):
+        return False, "frase típica de alucinação do Whisper", texto
+    if TERMOS_PRESERVAR.search(texto):
+        return True, "", texto            # termo sensível: nunca descarta
     no_speech = _g(seg, "no_speech_prob", 0.0) or 0.0
     logprob = _g(seg, "avg_logprob", 0.0) or 0.0
     compressao = _g(seg, "compression_ratio", 0.0) or 0.0
-    if no_speech > 0.6 and logprob < -1.0:
-        return False
-    if compressao > 2.4 and logprob < -0.8:
-        return False
-    return True
+    if no_speech > 0.8 and logprob < -1.2:
+        return False, "provável ruído, sem fala", texto
+    if compressao > 2.8 and logprob < -1.0:
+        return False, "provável loop de repetição", texto
+    return True, "", texto
 
 
-def _transcrever_pedaco(groq_client, pedaco):
+def _transcrever_pedaco(groq_client, pedaco, descartados):
     buffer = io.BytesIO()
     pedaco.export(buffer, format="wav")
     dados = buffer.getvalue()
@@ -138,19 +183,34 @@ def _transcrever_pedaco(groq_client, pedaco):
             )
             segs = _obter_segmentos(resp)
             if segs:
-                linhas = [(_g(s, "text", "") or "").strip() for s in segs if _segmento_valido(s)]
-                return [l for l in linhas if l]
+                linhas = []
+                for s in segs:
+                    manter, motivo, texto = _avaliar_segmento(s)
+                    if manter:
+                        linhas.append(texto)
+                    elif texto:
+                        descartados.append(f"{texto}  ·  motivo: {motivo}")
+                return linhas
             texto = (_g(resp, "text", "") or "").strip()
             frases = re.split(r"(?<=[.!?…])\s+", texto)
-            return [f.strip() for f in frases if f.strip() and not ALUCINACOES.search(f)]
+            linhas = []
+            for f in frases:
+                f = f.strip()
+                if not f:
+                    continue
+                if ALUCINACOES.search(f):
+                    descartados.append(f"{f}  ·  motivo: frase típica de alucinação do Whisper")
+                else:
+                    linhas.append(f)
+            return linhas
         except Exception as e:
             ultimo_erro = e
             time.sleep(3 * (tentativa + 1))
     raise RuntimeError(f"Falha na transcrição após 3 tentativas: {ultimo_erro}")
 
 
-def _colapsar_loops(linhas):
-    """Remove loops de alucinação (mesma frase 4+ vezes seguidas), exceto termos ofensivos."""
+def _colapsar_loops(linhas, descartados):
+    """Remove loops de alucinação (mesma frase 4+ vezes seguidas), exceto termos sensíveis."""
     saida, anterior, repeticoes = [], None, 0
     for l in linhas:
         chave = re.sub(r"\W+", " ", l.lower()).strip()
@@ -159,13 +219,18 @@ def _colapsar_loops(linhas):
         else:
             anterior, repeticoes = chave, 1
         if repeticoes > 3 and not TERMOS_PRESERVAR.search(chave):
+            descartados.append(f"{l}  ·  motivo: repetição em sequência")
             continue
         saida.append(l)
     return saida
 
 
-def transcrever_audio(groq_client, arquivo_audio):
-    """Recebe o arquivo do st.file_uploader e devolve a transcrição (um segmento por linha)."""
+def transcrever_audio(groq_client, arquivo_audio, descartados=None):
+    """Devolve a transcrição (um segmento por linha). Se uma lista for passada em 'descartados',
+    ela recebe os trechos que o filtro removeu, para conferência."""
+    if descartados is None:
+        descartados = []
+
     sufixo = os.path.splitext(arquivo_audio.name)[1] or ".wav"
     with tempfile.NamedTemporaryFile(delete=False, suffix=sufixo) as tmp:
         tmp.write(arquivo_audio.getvalue())
@@ -176,13 +241,14 @@ def transcrever_audio(groq_client, arquivo_audio):
         audio = audio.set_frame_rate(16000).set_channels(1).set_sample_width(2)  # 16 kHz, mono, 16 bits
         if audio.dBFS == float("-inf"):
             return ""
-        audio = normalize(audio, headroom=1.0)   # sobe o volume de áudios baixos
+        audio = normalize(audio, headroom=1.0)   # sobe o volume geral
+        audio = _nivelar_volume(audio)           # sobe falas baixas em relação às altas
         audio = _somente_voz(audio)              # descarta ruído de fundo (onde o Whisper alucina)
 
         linhas = []
         for pedaco in _dividir(audio):
-            linhas.extend(_transcrever_pedaco(groq_client, pedaco))
-        return "\n".join(_colapsar_loops(linhas))
+            linhas.extend(_transcrever_pedaco(groq_client, pedaco, descartados))
+        return "\n".join(_colapsar_loops(linhas, descartados))
     finally:
         if os.path.exists(caminho):
             os.remove(caminho)

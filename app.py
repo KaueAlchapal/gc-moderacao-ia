@@ -132,6 +132,7 @@ def resetar_app():
     st.session_state.uploader_key += 1
     st.session_state.zeus_erro = None
     st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
+    st.session_state.audio_descartes = []
 
 # ---------------------------------------------------------------------------
 # Seleção de frases (Toxicidade Extraída)
@@ -271,6 +272,7 @@ with col_entrada:
                     st.session_state.ultimo_texto = texto_report
                     st.session_state.ultima_recomendacao = texto_resposta
                     st.session_state.arquivo_audio_atual = None
+                    st.session_state.audio_descartes = []
                     st.session_state.analise_id = st.session_state.get("analise_id", 0) + 1
                     st.session_state.analise_concluida = True
                     auth.registrar_uso_convidado()
@@ -290,8 +292,10 @@ with col_entrada:
             st.session_state.zeus_erro = None
             try:
                 ZeusAssistant.renderizar(slot_zeus, "thinking", "Transcrevendo o áudio…", "proc")
+                descartes_audio = []
                 with st.spinner("1/2 ⚡ Transcrevendo áudio em alta velocidade..."):
-                    texto_transcrito = audio_service.transcrever_audio(groq_client_audio, arquivo_audio)
+                    texto_transcrito = audio_service.transcrever_audio(groq_client_audio, arquivo_audio, descartes_audio)
+                st.session_state.audio_descartes = descartes_audio
 
                 texto_completo = texto_transcrito.strip()
                 if chat_complementar.strip():
@@ -382,6 +386,13 @@ with col_entrada:
         with st.expander("🔎 Todas as ofensas detectadas (conferência)"):
             st.caption("✅ = está na Toxicidade Extraída · ➖ = detectada, mas fora do campo (para não ficar longo)")
             st.markdown(detalhes_md)
+            
+        # ----- Trechos que o filtro de áudio descartou (transparência) -----
+    if st.session_state.analise_concluida and st.session_state.get("audio_descartes"):
+        with st.expander(f"🎧 Trechos descartados no áudio ({len(st.session_state.audio_descartes)})"):
+            st.caption("O filtro removeu estes trechos por baixa confiança ou suspeita de alucinação. Confira se falta algo importante.")
+            for d in st.session_state.audio_descartes:
+                st.markdown(f"- {_md(d)}")
 
 with col_saida:
     if st.session_state.analise_concluida:

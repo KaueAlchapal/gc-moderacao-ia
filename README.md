@@ -1,50 +1,191 @@
-# Zeus AI | Moderação e Auditoria Forense para CX
-Acelerando decisões e protegendo a nossa comunidade.
+<p align="center">
+  <img src="static/zeus_idle.webp" alt="Zeus" width="150">
+</p>
 
-Apresento o Zeus, um Assistente de Inteligência Artificial desenhado especificamente para apoiar o time de CX (Community Experience) na moderação da plataforma.
+<h1 align="center">Zeus</h1>
 
-O objetivo do Zeus não é substituir o julgamento humano — a palavra final e o contexto sempre pertencerão ao analista. Ele atua como um "copiloto" de altíssima velocidade: transcreve áudios complexos em segundos, analisa logs de denúncias, cruza os dados com o nosso livro de regras interno e sugere a punição mais justa e padronizada. O resultado? Fim do gargalo de moderação, consistência nas aplicações de regras e uma comunidade mais segura.
+<p align="center">
+  <strong>Assistente de IA para moderação e análise de denúncias em Counter-Strike 2</strong><br>
+  Ferramenta interna do time de CX da Gamers Club
+</p>
 
-# Arquitetura e Engenharia (Under the Hood)
-A infraestrutura do Zeus foi projetada com foco absoluto em baixa latência, resiliência contra falhas e superação de barreiras físicas de APIs.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/Streamlit-aplicação-FF4B4B?logo=streamlit&logoColor=white" alt="Streamlit">
+  <img src="https://img.shields.io/badge/Groq-inferência-F55036" alt="Groq">
+  <img src="https://img.shields.io/badge/uso-interno-3F7FBF" alt="Uso interno">
+</p>
 
-- Motor de Inferência (Gemini 3.1 Flash Lite): O "Cérebro". Escolhemos a versão Flash Lite do Google por ser construída para tarefas de alta frequência e processamento rápido. Com a temperatura zerada (Temperature 0.0), removemos a "criatividade" da IA, forçando-a a agir como um classificador estrito, clínico e baseado apenas nas regras.
+---
 
-<<<<<<< HEAD
-## Arquitetura e Engenharia (Under the Hood)
-=======
-- Motor de Transcrição Ultra-Rápida (Groq + Whisper Large V3): O "Ouvido". O processamento de áudio é feito pela API da Groq rodando o modelo Whisper Large V3. Isso nos permite converter minutos de denúncia de áudio em texto em poucos segundos, superando massivamente a velocidade do processamento convencional.
->>>>>>> 13430a9a7840f90463752ca45709b6e0d9ea2095
+## Visão geral
 
-- Bypass de Limite de Arquivos (Fatiador Automático): APIs de áudio possuem limites rígidos (25 MB). Para lidar com denúncias longas (áudios de 10 min+ em .wav que chegam a 80MB), o Zeus utiliza a biblioteca pydub e o motor FFmpeg para realizar o "chunking". Ele corta o arquivo automaticamente em pedaços de 2 minutos, processa todos simultaneamente e costura a transcrição no final de forma imperceptível para o usuário.
+O Zeus analisa denúncias de comportamento em partidas de Counter-Strike 2. A entrada pode ser o áudio de um jogador, gerado pelo extrator de voz das demos, ou um log de chat em texto. A ferramenta transcreve o áudio, identifica as falas ofensivas, recomenda a punição prevista nas diretrizes do time e monta o texto de evidência no formato usado no registro.
 
-- Sistema Anti-Queda (Resiliência): Integrado a um loop de repetição dinâmico, o sistema detecta gargalos de rede ou erros de Bad Gateway (502) no Cloudflare da Groq e realiza retentativas automáticas sem quebrar a aplicação para o analista.
-  
+O Zeus recomenda. A decisão final continua sendo do analista. O objetivo é reduzir o tempo gasto ouvindo áudios longos e manter critérios consistentes entre analistas.
 
-- Segurança e Isolamento (Streamlit Secrets): Nenhuma chave de API é exposta no código (app.py). Utilizamos cofres encriptados de variáveis de ambiente para invocar a Groq e o Gemini. O aplicativo também possui roteamento dinâmico, separando o acesso administrativo do Modo Convidado (com trava de limite de usos).
+## Recursos
 
-# Como o Zeus pensa? (Regras de Negócio)
-O modelo foi treinado via Few-Shot Prompting para seguir rigorosamente as nossas Regras de Ouro:
+- Transcrição de áudios de partida (WAV, MP3, M4A e OGG), inclusive arquivos longos.
+- Análise de chats e logs colados como texto, ou de áudio e chat do mesmo jogador em conjunto.
+- Recomendação de punição com justificativa e detalhamento por categoria de infração.
+- Contexto integral do caso em lista, com as falas ofensivas já selecionadas. O analista pode desmarcar ou marcar outras.
+- Texto de evidência (Toxicidade Extraída) gerado a partir da seleção, pronto para copiar.
+- Painel de conferência com todas as ofensas detectadas e lista dos trechos de áudio descartados pelo filtro.
+- Medição do tempo ganho em cada análise e indicadores de desempenho da equipe.
 
-- Tolerância Zero contra Preconceito: Punições severas e progressivas para xenofobia e homofobia, e punições absolutas para racismo explícito, com lógicas matemáticas rigorosas (ex: Cartão 5 para uso único de "macaco", e BAN direto para repetições no mesmo log).
+## Como funciona
 
-- Análise de Contexto Geográfico do CS2: O Zeus joga Counter-Strike. Ele sabe diferenciar quando a palavra "escuro" é usada como um termo racista camuflado ou quando é apenas uma comunicação tática (como posições nos mapas Dust 2, Inferno e Ancient).
+```
+ Áudio (.wav, .mp3, ...)                       Chat / log (texto)
+          │                                            │
+ Tratamento de áudio                                   │
+ Transcrição (Whisper)                                 │
+          └─────────────────────┬──────────────────────┘
+                                ▼
+                Segmentação em frases numeradas
+                                ▼
+          Classificação por categoria (modelo de linguagem)
+                                ▼
+         Aplicação das diretrizes (código determinístico)
+                                ▼
+       Recomendação  ·  Evidência literal  ·  Conferência
+```
 
-- Extração Forense Visível: Ao invés de usar filtros cegos (Regex), o próprio Gemini audita o texto, extrai e exibe em um painel destacado apenas os recortes exatos das falas que motivaram a punição. Se a infração não existir, o painel se oculta sozinho.
+### 1. Entrada e segmentação
 
-- Veredito Clínico: O Zeus é proibido de repetir palavras de baixo calão em seus laudos finais, gerando justificativas limpas, objetivas e prontas para auditoria.
+O texto, vindo da transcrição ou colado pelo analista, é dividido em frases curtas e numeradas. Antes de chegar ao modelo, o código marca expressões que dependem de contexto regional ou de uso, como gírias que funcionam como vocativo e termos usados de forma coloquial. Essas marcas acompanham a frase como informação adicional.
 
-# Estrutura do Projeto
-Para garantir a manutenibilidade e seguir padrões de Clean Code, o projeto é modularizado da seguinte forma:
+### 2. Classificação
 
-   - app.py: A interface gráfica principal (Streamlit). Gerencia a UI, o upload, o fatiador de áudio (pydub) e a exibição das lógicas visuais.
+Um modelo de linguagem recebe as frases numeradas e indica, para cada uma, as categorias de infração que se aplicam. Ele não decide punição. A temperatura é zero, o que mantém a resposta estável entre execuções. Textos longos são divididos em lotes para respeitar os limites da API.
 
-   - ai_service.py: O núcleo da inteligência. Contém os prompts detalhados, o dicionário de regras e as instâncias da API do Google Gemini.
+### 3. Decisão
 
-   - auth.py: Roteador de acessos que gerencia os perfis da equipe e bloqueia abusos de visitantes externos.
+A punição é calculada em código, a partir das categorias e das contagens de ocorrências. Quando mais de uma regra é acionada, prevalece a mais grave. Como a mesma entrada leva à mesma decisão, o resultado é previsível e pode ser auditado.
 
-   - data_manager.py: O "Arquivista". Responsável por carregar o banco de dados e salvar feedbacks de re-treinamento da IA a partir dos administradores.
+### 4. Evidência
 
-   - casos.csv: O nosso "Livro de Regras Vivo". Um banco de dados de casos reais anteriores que ensina a IA como o time humano aplica as punições na prática.
+O texto de evidência é sempre copiado da transcrição, sem resumo nem paráfrase. O modelo aponta quais frases importam, e o sistema as reproduz tal como foram ditas.
 
-   - requirements.txt & packages.txt: Mapeamento vital de dependências do Python e dependências do servidor Linux (ffmpeg) necessárias para o processamento de áudio em nuvem.
+### Princípios do projeto
+
+| Princípio | Como se aplica |
+|---|---|
+| A IA classifica, o código decide | O modelo interpreta o texto. As diretrizes são aplicadas por regras explícitas e testáveis. |
+| Evidência literal | A seleção reproduz a transcrição e não depende de reescrita do modelo. |
+| Contagens em código | Repetições são contadas pelo sistema, e não estimadas pelo modelo. |
+| Segunda camada de verificação | Listas de termos inequívocos complementam o modelo caso uma frase passe despercebida. |
+| Falha controlada | Se a IA não responder, o Zeus segue com as regras automáticas e sinaliza o problema ao analista. |
+| Transparência | O que foi detectado e o que foi descartado no áudio fica visível para conferência. |
+| Entrada tratada como dado | O texto dos jogadores nunca é interpretado como instrução para o modelo. |
+
+## Tratamento de áudio
+
+Os áudios do extrator de voz têm volume e ruído muito variáveis. Antes da transcrição, o Zeus aplica as etapas abaixo.
+
+1. Conversão para 16 kHz, mono e 16 bits.
+2. Normalização de volume.
+3. Nivelamento de falas baixas em relação às altas, sem amplificar o ruído de fundo.
+4. Detecção de voz: apenas os trechos com fala seguem adiante, porque é no ruído de fundo que o Whisper tende a inventar frases.
+5. Divisão em pedaços de cerca de 1 minuto e meio, com cortes feitos em pontos de baixo volume para não partir palavras.
+6. Transcrição com tentativas automáticas em caso de falha de rede ou limite da API.
+7. Filtro de alucinações conhecidas e de repetições em sequência. Trechos com termos sensíveis nunca são descartados, e tudo o que o filtro remove fica listado para consulta.
+
+## Interface
+
+- O formulário do caso recolhe após a análise, e o resultado ocupa a tela.
+- O veredito aparece com cor proporcional à gravidade, seguido do motivo e do detalhamento.
+- A lista de frases permite ajustar a evidência e acompanha o texto final em tempo real.
+- O mascote Zeus indica o estado do sistema: aguardando, analisando, concluído ou erro. O estado vem de eventos reais da aplicação.
+
+## Indicadores de desempenho
+
+A cada análise o Zeus compara o próprio tempo com uma estimativa conservadora do tempo manual.
+
+- **Áudio:** duração do arquivo, equivalente a ouvi-lo por inteiro. Se houver chat complementar, soma-se o tempo de leitura.
+- **Texto:** tempo de leitura a 200 palavras por minuto.
+- **Ganho:** tempo manual estimado menos o tempo do Zeus, mostrado também em percentual. Quando o Zeus não é mais rápido, o cartão não aparece.
+
+A barra lateral exibe o tempo médio de análise, o número de análises e o tempo economizado pela equipe. Esses valores ficam em memória e zeram quando o serviço reinicia.
+
+## Tecnologias
+
+| Camada | Tecnologia |
+|---|---|
+| Interface | Streamlit |
+| Transcrição | Whisper large-v3, via Groq |
+| Classificação | openai/gpt-oss-120b, via Groq |
+| Processamento de áudio | pydub, FFmpeg e NumPy |
+| Hospedagem | Streamlit Community Cloud |
+| Automação | GitHub Actions com Playwright, para manter o app ativo |
+
+## Estrutura do repositório
+
+| Arquivo | Função |
+|---|---|
+| `app.py` | Interface, fluxo da análise e exibição dos resultados |
+| `ai_service.py` | Segmentação, classificação, decisão e montagem da evidência |
+| `audio_service.py` | Tratamento de áudio e transcrição |
+| `zeus_mascote.py` | Controle de estados e componente visual do mascote |
+| `zeus_metricas.py` | Cálculo do tempo ganho e indicadores da equipe |
+| `auth.py` | Controle de acesso e limite de uso para convidados |
+| `data_manager.py` | Leitura da base de referência |
+| `casos.csv` | Base de casos anteriores, mantida como referência histórica. Não participa da classificação atual. |
+| `static/` | Animações do mascote |
+| `.streamlit/config.toml` | Tema e servidor de arquivos estáticos |
+| `.github/workflows/manter-acordado.yml` | Visita periódica ao app para evitar hibernação |
+| `requirements.txt` e `packages.txt` | Dependências Python e do sistema (FFmpeg) |
+
+## Configuração
+
+### Execução local
+
+```bash
+git clone https://github.com/KaueAlchapal/gc-moderacao-ia.git
+cd gc-moderacao-ia
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+O FFmpeg precisa estar instalado no sistema. A interface usa recursos de versões recentes do Streamlit, como ícones Material e contêineres com chave.
+
+### Manter o app ativo
+
+O workflow do GitHub Actions visita o app a cada 3 horas. Ele depende do segredo `APP_URL` (endereço do app), cadastrado em Settings → Secrets and variables → Actions.
+
+## Privacidade e segurança
+
+- Chaves e senhas ficam fora do código e do repositório.
+- Os conteúdos analisados são enviados à API da Groq para transcrição e classificação, conforme os termos do serviço.
+- Os arquivos de áudio são processados em arquivos temporários, removidos ao fim da análise.
+- O Zeus não mantém histórico de casos. A sessão guarda apenas o resultado em exibição e os indicadores agregados.
+- O acesso é protegido por senha, com limite de uso para convidados.
+
+## Limitações conhecidas
+
+- A análise é feita sobre texto. Tom de voz, ironia e brincadeiras entre amigos não são captados, então casos ambíguos pedem a conferência do analista.
+- O Whisper pode errar palavras em áudios ruins ou com falas sobrepostas.
+- O plano gratuito da Groq impõe limites de uso por minuto. O Zeus repete a requisição automaticamente, mas a resposta pode demorar em períodos de pico.
+- Os indicadores da equipe são voláteis e não substituem um registro histórico.
+
+## Evolução do projeto
+
+- Primeira versão com Gemini Flash Lite e extração feita no próprio prompt.
+- Migração para a Groq (Whisper e gpt-oss-120b), por latência e limites de uso.
+- Separação entre classificação (IA) e decisão (código), com evidência literal da transcrição.
+- Seleção da evidência pelo analista, com cópia direta do texto final.
+- Segunda versão do tratamento de áudio, com nivelamento de volume, detecção de voz e filtros auditáveis.
+- Nova interface, mascote e indicadores de tempo.
+
+## Próximos passos
+
+- Reproduzir o áudio a partir da frase selecionada.
+- Dividir frases pelas pausas da fala, usando a marcação de tempo por palavra do Whisper.
+- Ampliar a cobertura de termos em inglês e espanhol.
+
+## Responsabilidade de uso
+
+As recomendações do Zeus servem de apoio à decisão e não substituem a avaliação do analista. Em caso de divergência, vale o julgamento humano.
+
+Projeto mantido por [@KaueAlchapal](https://github.com/KaueAlchapal).

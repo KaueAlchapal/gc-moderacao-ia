@@ -202,7 +202,8 @@ CATEGORIAS (use exatamente estes nomes):
 - HOMOFOBIA: termo homofóbico dirigido à sexualidade de alguém (veja as marcas [VIADO:...]).
 - SOCIAL: preconceito social pesado, regional ou xenofobia: "pobre", "favelado", "pobretão" como insulto;
   ofensa a sotaque, região ou nacionalidade (ex.: "baiano" usado como insulto).
-- SOCIAL_LEVE: alusão leve à condição financeira, sem termo pesado ("você não tem dinheiro", "sem grana").
+- SOCIAL_LEVE: alusão leve à condição financeira DA PESSOA, sem termo pesado ("você não tem dinheiro", "é pobrinho").
+  Falar do dinheiro do JOGO (eco, grana pra comprar, dropar) NÃO conta.
 - CAPACITISMO: ofensa usando deficiência ("retardado", "mongol", "PCD", "aleijado", "autista" como insulto).
   NÃO é infração: "tá surdo?", "tá cego?", "tá mudo?" ditos como provocação leve.
 - GORDOFOBIA: ofensa ao peso/corpo ("gordo", "gorda", "baleia", "gordinha" como insulto).
@@ -228,6 +229,15 @@ CATEGORIAS (use exatamente estes nomes):
 - ATRIBUTO_FISICO: ofensa à aparência/atributos físicos comuns ou à cor branca ("branquelo", "careca", "feio").
 - MA_FE: mentira ou falsa informação dada de propósito para prejudicar o time.
 - GHOSTING: uso de informação externa/telar ("tá telando", "tá de ghost").
+
+GLOSSÁRIO DE CS2 (comunicação normal do jogo, NÃO é ofensa):
+- Cores (amarelo, roxo, azul, verde, laranja) são as cores atribuídas aos jogadores na partida: "o roxo",
+  "bora amarelo", "tira a cara, azul". Não é racismo.
+- "amarelão" / "amarelar" = gíria de medo ou de arregar. Não é racismo nem alusão financeira.
+- Termos do jogo: dropa/dropar (dar arma), eco, force, full buy, smoke, flash, molotov, bang/banguei, rush,
+  bomb, C4, tapete, xuxa, ponto A/B, kick, pause.
+- Acusar alguém de cheat ("chitado", "cheatado", "cheater") ou pedir kick/report não é infração. Só marque
+  se houver xingamento junto.
 
 NÃO marque (não é infração):
 - comunicação tática e conversa normal;
@@ -721,11 +731,14 @@ def analisar_com_groq(groq_client, dados_csv, texto_usuario, eh_assinante, tipo_
     frases = []
     for i, s in enumerate(segmentos, start=1):
         c = cats.get(i, set())
+        r = ", ".join(ROTULOS[x] for x in sorted(c))
+        if "..." in s or "…" in s:
+            r = (r + " · " if r else "") + "trecho incompleto, confira o áudio"
         frases.append({
             "t": s,
             "s": i in exibidas,
             "d": bool(c - {"EXPLETIVO"}),
-            "r": ", ".join(ROTULOS[x] for x in sorted(c)),
+            "r": r,
         })
     saida += "\n===FRASES===\n" + json.dumps(frases, ensure_ascii=False)
     return saida

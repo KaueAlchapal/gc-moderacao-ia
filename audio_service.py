@@ -15,13 +15,16 @@ PASSO_MS = 250
 PAD_FALA_MS = 400               # folga ao redor de cada trecho de voz
 GAP_ENTRE_FALAS_MS = 300        # silêncio curto colocado entre trechos de voz
 
-PROMPT_WHISPER = "Beleza, pessoal. Podem vir, estamos prontos! Bora jogar, vamos lá?"
-
+PROMPT_WHISPER = (
+    "Beleza, pessoal. Podem vir, estamos prontos! Porra, caralho, que merda. "
+    "Dropa aí, tá chitado, amarelo, roxo, azul, smoke, flash, molotov, eco."
+)
 # Frases que o Whisper costuma "inventar" em ruído/silêncio
 ALUCINACOES = re.compile(
     r"(transcri\w*\s+literal|sem\s+censura|gracias\s+por\s+ver|obrigad[oa]\s+por\s+(assistir|ver)|"
     r"legendas?\s+pel[oa]|inscreva-se|subscribe|thanks\s+for\s+watching|amara\.org|"
-    r"podem\s+vir,?\s+estamos\s+prontos|bora\s+jogar,?\s+vamos\s+l[aá])",
+    r"podem\s+vir,?\s+estamos\s+prontos|bora\s+jogar,?\s+vamos\s+l[aá]|"
+    r"dropa\s+a[ií],?\s+t[aá]\s+chitado)",
     re.IGNORECASE,
 )
 
@@ -224,6 +227,22 @@ def _colapsar_loops(linhas, descartados):
         saida.append(l)
     return saida
 
+# Correções de termos de CS2 que o Whisper costuma escrever errado (amplie à vontade)
+CORRECOES_CS2 = [
+    (r"\bdr[oó]p+a\s+ap\b", "dropa aí"),
+    (r"\bdr[oó]p+a\b", "dropa"),
+    (r"\bdr[oó]p+ar\b", "dropar"),
+    (r"\bchitad([oa]s?)\b", r"cheatad\1"),
+]
+
+
+def _corrigir_cs2(texto):
+    for padrao, novo in CORRECOES_CS2:
+        def _trocar(m, novo=novo):
+            r = m.expand(novo)
+            return r[:1].upper() + r[1:] if m.group(0)[:1].isupper() else r
+        texto = re.sub(padrao, _trocar, texto, flags=re.IGNORECASE)
+    return texto
 
 def transcrever_audio(groq_client, arquivo_audio, descartados=None, info=None):
     """Devolve a transcrição (um segmento por linha). Se uma lista for passada em 'descartados',
@@ -250,7 +269,7 @@ def transcrever_audio(groq_client, arquivo_audio, descartados=None, info=None):
         linhas = []
         for pedaco in _dividir(audio):
             linhas.extend(_transcrever_pedaco(groq_client, pedaco, descartados))
-        return "\n".join(_colapsar_loops(linhas, descartados))
+        return "\n".join(_corrigir_cs2(l) for l in _colapsar_loops(linhas, descartados))
     finally:
         if os.path.exists(caminho):
             os.remove(caminho)

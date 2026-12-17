@@ -26,10 +26,12 @@ class ArquivoExemplo(io.BytesIO):
 
 
 def _caminho_audio():
-    for nome in ARQUIVOS_AUDIO:
-        caminho = os.path.join(PASTA, nome)
-        if os.path.exists(caminho):
-            return caminho
+    """Primeiro áudio (.wav, .mp3, .m4a, .ogg) encontrado na pasta de exemplos, com qualquer nome."""
+    if not os.path.isdir(PASTA):
+        return None
+    for nome in sorted(os.listdir(PASTA)):
+        if nome.lower().endswith((".wav", ".mp3", ".m4a", ".ogg")):
+            return os.path.join(PASTA, nome)
     return None
 
 

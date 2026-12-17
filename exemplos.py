@@ -9,10 +9,10 @@ CASO_TEXTO = (
     "[12:01] Jogador_A: bora rushar B, eu entro primeiro\n"
     "[12:01] Jogador_B: ok, smoke no tapete\n"
     "[12:02] Jogador_A: você é um lixo, não sabe jogar\n"
-    "[12:02] Jogador_A: cala a boca, seu idiota\n"
+    "[12:02] Jogador_A: cala a boca, seu negro escuro\n"
     "[12:03] Jogador_B: calma, foi mal\n"
     "[12:03] Jogador_A: vai tomar no cu, joga muito mal\n"
-    "[12:04] Jogador_A: sua puta, nem sabe mirar\n"
+    "[12:04] Jogador_A: você é mulher sua puta, nem sabe mirar\n"
     "[12:05] Jogador_C: pessoal, vamos focar no round\n"
 )
 

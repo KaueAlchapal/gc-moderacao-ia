@@ -69,7 +69,7 @@ section[data-testid="stSidebar"][aria-expanded="true"] { width: 15rem !important
 
 /* Área principal: menos margem, mais espaço útil */
 div.block-container, [data-testid="stMainBlockContainer"] {
-    padding: 3.2rem 1.6rem 1.5rem 1.6rem !important;
+    padding: 3.2rem 1.6rem 4rem 1.6rem !important;
     max-width: 100% !important;
 }
 [data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] { gap: 0.65rem !important; }
@@ -182,10 +182,10 @@ def _mostrar_codigo(texto):
     except TypeError:
         st.code(texto, language=None)
 
-def _guardar_metrica(tempo_zeus_s, tempo_manual_s, base):
+def _guardar_metrica(tempo_zeus_s, tempo_manual_s, base, tipo=None, resposta="", duracao_audio_s=None):
     """Guarda a métrica do caso atual e alimenta os indicadores da equipe."""
     st.session_state.metrica_caso = {"zeus_s": tempo_zeus_s, "manual_s": tempo_manual_s, "base": base}
-    metricas.registrar(tempo_zeus_s, tempo_manual_s)
+    metricas.registrar(tempo_zeus_s, tempo_manual_s, tipo=tipo, resposta=resposta, duracao_audio_s=duracao_audio_s)
 
 df_casos = data_manager.carregar_csv()
 
@@ -215,6 +215,7 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
+    metricas.seletor_periodo()
     _r = metricas.resumo()
     _media = metricas.formatar_duracao(_r["media_s"]) if _r["media_s"] is not None else "—"
     st.markdown(
@@ -223,7 +224,7 @@ with st.sidebar:
         f"<div class='zeus-kpi'><div class='k-rot'>Análises realizadas</div><div class='k-val'>{_r['analises']}</div></div>"
         f"<div class='zeus-kpi'><div class='k-rot'>Tempo economizado</div><div class='k-val'>{metricas.formatar_duracao(_r['economia_s'])}</div></div>"
         "</div>"
-        "<div class='zeus-nota'>Equipe · desde o último reinício do sistema</div>",
+        f"<div class='zeus-nota'>Equipe · {metricas.rotulo_periodo()}</div>",
         unsafe_allow_html=True,
     )
 
@@ -308,7 +309,13 @@ with col_entrada:
                         groq_client_texto, df_casos, texto_report, status_assinante_texto, tipo_partida_texto
                     )
                     tempo_zeus = time.perf_counter() - t0
-                    _guardar_metrica(tempo_zeus, metricas.estimar_tempo_manual(texto=texto_report), "tempo de leitura do texto")
+                    _guardar_metrica(
+                        tempo_zeus,
+                        metricas.estimar_tempo_manual(texto=texto_report),
+                        "tempo de leitura do texto",
+                        tipo="texto",
+                        resposta=texto_resposta,
+                    )
 
                     st.session_state.ultimo_texto = texto_report
                     st.session_state.ultima_recomendacao = texto_resposta
@@ -354,8 +361,7 @@ with col_entrada:
                         st.session_state.metrica_caso = None
                     else:
                         texto_recomendacao = ai_service.analisar_com_groq(
-                            groq_client_audio if False else groq_client_texto,
-                            df_casos, texto_completo, status_assinante_audio, tipo_partida_audio
+                            groq_client_texto, df_casos, texto_completo, status_assinante_audio, tipo_partida_audio
                         )
                         tempo_zeus = time.perf_counter() - t0
 
@@ -366,7 +372,14 @@ with col_entrada:
                             manual += metricas.estimar_tempo_manual(texto=chat_complementar)
                             base = "tempo de ouvir o áudio e ler o chat"
                         if duracao:
-                            _guardar_metrica(tempo_zeus, manual, base)
+                            _guardar_metrica(
+                                tempo_zeus,
+                                manual,
+                                base,
+                                tipo="audio",
+                                resposta=texto_recomendacao,
+                                duracao_audio_s=duracao,
+                            )
 
                         st.session_state.ultimo_texto = texto_completo
                         st.session_state.ultima_recomendacao = texto_recomendacao
@@ -541,3 +554,7 @@ with col_saida:
         with st.container(border=True):
             st.markdown("### :material/hourglass_empty: Aguardando caso...")
             st.write("Insira um report em texto ou um arquivo de áudio no painel ao lado para ver o veredito do Zeus aparecer aqui.")
+
+# ----- Impacto do Zeus (métricas permanentes da equipe) -----
+st.divider()
+metricas.painel_impacto()

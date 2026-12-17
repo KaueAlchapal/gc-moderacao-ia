@@ -1,99 +1,201 @@
-import streamlit as st
 import os
 
-def inicializar_autenticacao():
-    senha_correta = os.environ.get("SENHA_ZEUS") #boa tentativa, espertinho de plantão hahaha
-    
-    # BLINDAGEM DE VERSÃO
+import streamlit as st
+
+try:
+    from zeus_mascote import ZeusAssistant
+except Exception:  # o mascote nunca pode impedir o login
+    ZeusAssistant = None
+
+README_URL = "https://github.com/KaueAlchapal/gc-moderacao-ia/blob/main/README.md"
+LIMITE_CONVIDADO = 2
+VERSAO = "2.0"
+
+CSS_LOGIN = """
+<style>
+.zl-hero { animation: zl-in 0.5s ease-out; }
+.zl-badge {
+    display: inline-block; padding: 0.2rem 0.7rem; border: 1px solid #2B3F63; border-radius: 999px;
+    color: #8FB4E3; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
+    background: rgba(63,127,191,0.10);
+}
+.zl-titulo { font-size: 3rem; font-weight: 800; line-height: 1.05; margin: 0.6rem 0 0.3rem; letter-spacing: -0.01em; }
+.zl-titulo span { color: #3F7FBF; }
+.zl-sub { font-size: 1.25rem; font-weight: 600; color: #E8EEF7; margin-bottom: 0.6rem; }
+.zl-lead { color: #9FB3CF; font-size: 1.02rem; line-height: 1.6; max-width: 38rem; }
+.zl-passos { display: grid; gap: 0.6rem; margin: 1.4rem 0 1.1rem; max-width: 38rem; }
+.zl-passo {
+    display: flex; gap: 0.8rem; align-items: flex-start; padding: 0.7rem 0.9rem; border-radius: 12px;
+    background: rgba(255,255,255,0.04); border: 1px solid #1F2E4A;
+}
+.zl-n {
+    flex: 0 0 auto; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: #3F7FBF; color: #fff;
+    font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 0.9rem;
+}
+.zl-passo b { display: block; color: #E8EEF7; font-size: 0.98rem; }
+.zl-passo span { color: #9FB3CF; font-size: 0.88rem; }
+.zl-feat { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; max-width: 38rem; }
+.zl-tile { padding: 0.65rem 0.8rem; border-radius: 10px; border-left: 3px solid #3F7FBF; background: rgba(63,127,191,0.07); }
+.zl-tile b { display: block; font-size: 0.88rem; color: #E8EEF7; }
+.zl-tile span { color: #8FA3BF; font-size: 0.78rem; line-height: 1.4; }
+.zl-nota { color: #6F84A3; font-size: 0.76rem; margin-top: 1rem; max-width: 38rem; line-height: 1.5; }
+.zl-rodape { text-align: center; color: #5F7391; font-size: 0.72rem; margin-top: 0.4rem; }
+@keyframes zl-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+</style>
+"""
+
+
+# ---------------------------------------------------------------------------
+# Parâmetros da URL (compatível com versões antigas do Streamlit)
+# ---------------------------------------------------------------------------
+def _ler_params():
     try:
-        senha_url = st.query_params.get("auth", "")
-        convidado_url = st.query_params.get("guest", "")
+        return st.query_params.get("auth", ""), st.query_params.get("guest", "")
     except AttributeError:
-        # Fallback para versões mais antigas do Streamlit Cloud
         params = st.experimental_get_query_params()
-        senha_url = params.get("auth", [""])[0]
-        convidado_url = params.get("guest", [""])[0]
+        return params.get("auth", [""])[0], params.get("guest", [""])[0]
+
+
+def _definir_param(**kwargs):
+    try:
+        for chave, valor in kwargs.items():
+            st.query_params[chave] = valor
+    except AttributeError:
+        st.experimental_set_query_params(**kwargs)
+
+
+def _limpar_params():
+    try:
+        st.query_params.clear()
+    except AttributeError:
+        st.experimental_set_query_params()
+
+
+# ---------------------------------------------------------------------------
+# Autenticação
+# ---------------------------------------------------------------------------
+def inicializar_autenticacao():
+    senha_correta = os.environ.get("SENHA_ZEUS")
+    senha_url, convidado_url = _ler_params()
 
     if 'is_admin' not in st.session_state:
         st.session_state.is_admin = (senha_url == senha_correta)
-    
+
     if 'guest_mode' not in st.session_state:
         st.session_state.guest_mode = (convidado_url == "true")
-        
+
     if 'guest_uses' not in st.session_state:
         st.session_state.guest_uses = 0
 
+
+def _html_hero():
+    passos = [
+        ("1", "Envie o caso", "Áudio extraído da partida ou chat/log em texto."),
+        ("2", "O Zeus analisa", "Transcreve, classifica cada fala e aplica as diretrizes do time."),
+        ("3", "Você decide", "Recebe a recomendação e a evidência pronta para copiar."),
+    ]
+    diferenciais = [
+        ("Transcrição precisa", "Whisper large-v3, com tratamento de áudio para falas baixas e ruído."),
+        ("Classificação por IA", "A IA classifica cada fala. A punição é decidida por regras em código."),
+        ("Evidência literal", "O texto de evidência é copiado da transcrição, sem resumo nem paráfrase."),
+        ("Decisão humana", "O Zeus recomenda. A palavra final é sempre do analista."),
+    ]
+    html_passos = "".join(
+        f'<div class="zl-passo"><div class="zl-n">{n}</div><div><b>{t}</b><span>{d}</span></div></div>'
+        for n, t, d in passos
+    )
+    html_dif = "".join(f'<div class="zl-tile"><b>{t}</b><span>{d}</span></div>' for t, d in diferenciais)
+    return (
+        '<div class="zl-hero">'
+        '<span class="zl-badge">Ferramenta interna · CX</span>'
+        '<div class="zl-titulo">Zeus <span>IA</span></div>'
+        '<div class="zl-sub">Moderação inteligente para o time de CX da Gamers Club</div>'
+        '<div class="zl-lead">O Zeus analisa denúncias de comportamento em partidas de Counter-Strike 2. '
+        'Transcreve o áudio do jogador, identifica as falas ofensivas e recomenda a punição prevista nas '
+        'diretrizes do time, com a evidência pronta para o registro.</div>'
+        f'<div class="zl-passos">{html_passos}</div>'
+        f'<div class="zl-feat">{html_dif}</div>'
+        '<div class="zl-nota">O conteúdo analisado é processado por um provedor de IA externo e não fica '
+        'armazenado no Zeus. Apenas números agregados de uso (tempos e contagens) são registrados.</div>'
+        '</div>'
+    )
+
+
 def verificar_acesso():
     senha_correta = os.environ.get("SENHA_ZEUS", "cx_admin")
-    
-    # Se não for admin e não clicou em modo convidado, mostra a porta
-    if not st.session_state.is_admin and not st.session_state.guest_mode:
-        
-        # Coluna central ligeiramente mais larga para acomodar as duas opções
-        col1, col2, col3 = st.columns([1, 2.5, 1])
-        
-        with col2:
-            with st.container(border=True):
 
-               # CABEÇALHO CENTRALIZADO
-                col_logo1, col_logo2, col_logo3 = st.columns([2.5, 1, 2.5]) 
-                with col_logo2:
-                    if os.path.exists("logo.png"):
-                        st.image("logo.png", use_container_width=True)
-                
-                st.markdown("<h2 style='text-align: center;' anchor=False>⚡ Zeus AI</h2>", unsafe_allow_html=True)
-                st.markdown("<p style='text-align: center; color: #a0a0a0; margin-top: -10px;'>Auditoria disciplinar e forense para eSports.</p>", unsafe_allow_html=True)
-                
-                st.divider()
-                
-                # OPÇÕES LADO A LADO
-                col_admin, col_guest = st.columns(2, gap="large")
-                
-                with col_admin:
-                    st.markdown("### 🛡️ Equipe GC")
-                    st.caption("Acesso ilimitado para operação diária.")
-                    
-                    senha_input = st.text_input("Chave corporativa:", type="password", placeholder="Insira a chave...", label_visibility="collapsed")
-                    
-                    if st.button("Entrar no Zeus", type="primary", use_container_width=True):
-                        if senha_input == senha_correta:
-                            st.session_state.is_admin = True
-                            
-                            # BLINDAGEM DE VERSÃO
-                            try:
-                                st.query_params["auth"] = senha_correta
-                            except AttributeError:
-                                st.experimental_set_query_params(auth=senha_correta)
-                                
-                            st.rerun()
-                        else:
-                            st.error("Chave inválida.")
-                
-                with col_guest:
-                    st.markdown("### 👤 Visitante")
-                    st.caption("Teste a IA na prática.")
-                    
-                    # Espaçamento invisível para alinhar os botões
-                    st.markdown("<br>", unsafe_allow_html=True)
-                    
-                    if st.button("Acessar Modo Convidado", use_container_width=True):
-                        st.session_state.guest_mode = True
-                        
-                        # BLINDAGEM DE VERSÃO (convidado)
-                        try:
-                            st.query_params["guest"] = "true"
-                        except AttributeError:
-                            st.experimental_set_query_params(guest="true")
-                            
+    if st.session_state.is_admin or st.session_state.guest_mode:
+        return
+
+    st.markdown(CSS_LOGIN, unsafe_allow_html=True)
+
+    col_hero, col_acesso = st.columns([1.25, 1], gap="large")
+
+    with col_hero:
+        if os.path.exists("logo.png"):
+            st.image("logo.png", width=54)
+        st.markdown(_html_hero(), unsafe_allow_html=True)
+
+    with col_acesso:
+        with st.container(border=True):
+            if ZeusAssistant is not None:
+                st.markdown(ZeusAssistant.html("idle", "Olá! Eu sou o Zeus.", "login"), unsafe_allow_html=True)
+
+            aba_equipe, aba_visitante = st.tabs([":material/shield: Equipe GC", ":material/person: Visitante"])
+
+            with aba_equipe:
+                st.caption("Acesso ilimitado para a operação diária.")
+                with st.form("form_login_equipe", clear_on_submit=False):
+                    senha_input = st.text_input(
+                        "Chave corporativa", type="password", placeholder="Insira a chave...",
+                        label_visibility="collapsed",
+                    )
+                    entrar = st.form_submit_button("Entrar no Zeus", type="primary", use_container_width=True)
+                if entrar:
+                    if senha_input == senha_correta:
+                        st.session_state.is_admin = True
+                        _definir_param(auth=senha_correta)
                         st.rerun()
-        st.stop()
+                    else:
+                        st.error("Chave inválida.")
+
+            with aba_visitante:
+                st.caption(
+                    f"Conheça o Zeus na prática: {LIMITE_CONVIDADO} análises de teste, com casos de exemplo "
+                    "prontos ou com um texto seu."
+                )
+                st.caption("Use apenas conteúdo fictício. Não envie dados reais de jogadores.")
+                if st.button(":material/login: Entrar como visitante", use_container_width=True):
+                    st.session_state.guest_mode = True
+                    _definir_param(guest="true")
+                    st.rerun()
+
+            st.link_button(":material/menu_book: Saiba mais sobre o Zeus", README_URL, use_container_width=True)
+
+        st.markdown(f"<div class='zl-rodape'>Uso interno · Gamers Club · v{VERSAO}</div>", unsafe_allow_html=True)
+
+    st.stop()
+
 
 def bloqueio_limite_convidado():
-    if not st.session_state.is_admin and st.session_state.guest_uses >= 2:
-        st.error("🔒 Limite de testes atingido! Insira a chave corporativa para continuar usando.")
+    if not st.session_state.is_admin and st.session_state.guest_uses >= LIMITE_CONVIDADO:
+        st.error("Limite de testes atingido. Entre com a chave da equipe para continuar usando.")
         return True
     return False
+
 
 def registrar_uso_convidado():
     if not st.session_state.is_admin:
         st.session_state.guest_uses += 1
+
+
+def sair():
+    """Volta para a tela de login."""
+    st.session_state.is_admin = False
+    st.session_state.guest_mode = False
+    st.session_state.analise_concluida = False
+    st.session_state.ultimo_texto = ""
+    st.session_state.ultima_recomendacao = ""
+    st.session_state.arquivo_audio_atual = None
+    _limpar_params()
+    st.rerun()

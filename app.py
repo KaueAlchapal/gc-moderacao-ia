@@ -4,6 +4,7 @@ import re
 import html
 import json
 import time
+import exemplos
 from groq import Groq
 
 import auth
@@ -238,7 +239,8 @@ with st.sidebar:
         st.rerun()
 
     st.link_button(":material/menu_book: Saiba mais sobre o Zeus", README_URL, use_container_width=True)
-
+    if st.button(":material/logout: Sair", use_container_width=True):
+        auth.sair()
 col_entrada, col_saida = st.columns([1, 1.3], gap="medium")
 
 with col_entrada:
@@ -292,6 +294,38 @@ with col_entrada:
                         ["Não se aplica", "Ranked", "Lobby / GC Solo"], key="part_a"
                     )
                 submit_audio = st.form_submit_button(":material/graphic_eq: Transcrever e julgar", type="primary", use_container_width=True)
+
+                    # ----- Casos de exemplo (para testar sem ter material próprio) -----
+    usar_ex_texto = False
+    usar_ex_audio = False
+    if not concluida:
+        st.caption("Sem material para testar? Use um caso fictício de exemplo:")
+        _ex1, _ex2 = st.columns(2)
+        with _ex1:
+            usar_ex_texto = st.button(":material/forum: Exemplo em texto", use_container_width=True)
+        with _ex2:
+            usar_ex_audio = st.button(
+                ":material/graphic_eq: Exemplo em áudio",
+                use_container_width=True,
+                disabled=not exemplos.tem_audio(),
+                help=None if exemplos.tem_audio() else "Áudio de exemplo ainda não disponível.",
+            )
+
+    if usar_ex_texto:
+        texto_report = exemplos.CASO_TEXTO
+        status_assinante_texto = False
+        tipo_partida_texto = "Não se aplica"
+        submit_texto = True
+
+    if usar_ex_audio:
+        _ex_audio = exemplos.audio_exemplo()
+        if _ex_audio is not None:
+            arquivo_audio = _ex_audio
+            chat_complementar = ""
+            status_assinante_audio = False
+            tipo_partida_audio = "Não se aplica"
+            submit_audio = True
+
 
     # ----- Processamento (fora do expander, para o indicador sempre ficar visível) -----
     if submit_texto:

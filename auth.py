@@ -1,4 +1,5 @@
 import os
+import time
 
 import streamlit as st
 
@@ -10,6 +11,7 @@ except Exception:  # o mascote nunca pode impedir o login
 README_URL = "https://github.com/KaueAlchapal/gc-moderacao-ia/blob/main/README.md"
 LIMITE_CONVIDADO = 2
 VERSAO = "2.0"
+VALIDADE_LOGIN_HORAS = 24  # login Google mais antigo que isso pede novo login (0 = desliga)
 
 CSS_LOGIN = """
 <style>
@@ -72,20 +74,94 @@ def _limpar_params():
 
 
 # ---------------------------------------------------------------------------
+# Login com Google Workspace (opcional, controlado pelos Secrets)
+#
+# Secrets (além do bloco [auth] / [auth.google] do Streamlit):
+#   [acesso]
+#   login_google_ativo = true
+#   dominio_workspace = "seudominio.com.br"
+#   permitir_chave = true            # false desliga a chave e o link ?auth=
+#   emails_permitidos = []           # opcional: lista fechada de e-mails
+#   validade_login_horas = 24        # opcional
+# ---------------------------------------------------------------------------
+def _config_acesso():
+    try:
+        bruto = dict(st.secrets.get("acesso", {}))
+    except Exception:
+        bruto = {}
+    cfg = {
+        "google_ativo": bool(bruto.get("login_google_ativo", False)),
+        "dominio": str(bruto.get("dominio_workspace", "")).strip().lower(),
+        "emails": [str(e).strip().lower() for e in (bruto.get("emails_permitidos") or [])],
+        "horas": float(bruto.get("validade_login_horas", VALIDADE_LOGIN_HORAS)),
+        "permitir_chave": bool(bruto.get("permitir_chave", True)),
+    }
+    if not hasattr(st, "login") or not hasattr(st, "user"):  # Streamlit antigo, sem st.login
+        cfg["google_ativo"] = False
+    if not cfg["google_ativo"]:
+        cfg["permitir_chave"] = True  # nunca deixa o app sem nenhuma forma de entrar
+    return cfg
+
+
+def _usuario_logado():
+    try:
+        return bool(getattr(st.user, "is_logged_in", False))
+    except Exception:
+        return False
+
+
+def validar_usuario_google(user, cfg, agora=None):
+    """Confere se a conta que entrou no Google pode usar o Zeus. Retorna (ok, motivo)."""
+    if not getattr(user, "is_logged_in", False):
+        return False, ""
+    email = str(getattr(user, "email", "") or "").strip().lower()
+    if getattr(user, "email_verified", False) is not True:
+        return False, "O Google não confirmou o e-mail desta conta."
+    if not cfg["dominio"]:
+        return False, "Login Google sem domínio configurado. Avise o responsável pelo Zeus."
+    if str(getattr(user, "hd", "") or "").strip().lower() != cfg["dominio"] or not email.endswith("@" + cfg["dominio"]):
+        return False, "Use a conta do Workspace da empresa, não uma conta pessoal."
+    if cfg["emails"] and email not in cfg["emails"]:
+        return False, "Esta conta da empresa ainda não tem acesso ao Zeus."
+    if cfg["horas"] > 0:
+        iat = getattr(user, "iat", None)
+        agora = time.time() if agora is None else agora
+        if not isinstance(iat, (int, float)) or agora - iat > cfg["horas"] * 3600:
+            return False, "Sua sessão expirou. Entre com o Google novamente."
+    return True, ""
+
+
+# ---------------------------------------------------------------------------
 # Autenticação
 # ---------------------------------------------------------------------------
 def inicializar_autenticacao():
+    cfg = _config_acesso()
     senha_correta = os.environ.get("SENHA_ZEUS")
     senha_url, convidado_url = _ler_params()
 
     if 'is_admin' not in st.session_state:
-        st.session_state.is_admin = (senha_url == senha_correta)
+        st.session_state.is_admin = cfg["permitir_chave"] and (senha_url == senha_correta)
 
     if 'guest_mode' not in st.session_state:
         st.session_state.guest_mode = (convidado_url == "true")
 
     if 'guest_uses' not in st.session_state:
         st.session_state.guest_uses = 0
+
+    if 'admin_google' not in st.session_state:
+        st.session_state.admin_google = False
+
+    # Revalidado a cada interação: se o login passar de 24h, a sessão cai sozinha.
+    st.session_state.google_motivo = ""
+    if cfg["google_ativo"]:
+        ok, motivo = validar_usuario_google(st.user, cfg)
+        st.session_state.google_motivo = motivo
+        if ok:
+            st.session_state.is_admin = True
+            st.session_state.admin_google = True
+        elif st.session_state.admin_google:
+            st.session_state.is_admin = False
+            st.session_state.admin_google = False
 
 
 def _html_hero():
@@ -144,20 +220,34 @@ def verificar_acesso():
             aba_equipe, aba_visitante = st.tabs([":material/shield: Equipe GC", ":material/person: Visitante"])
 
             with aba_equipe:
+                cfg = _config_acesso()
                 st.caption("Acesso ilimitado para a operação diária.")
-                with st.form("form_login_equipe", clear_on_submit=False):
-                    senha_input = st.text_input(
-                        "Chave corporativa", type="password", placeholder="Insira a chave...",
-                        label_visibility="collapsed",
-                    )
-                    entrar = st.form_submit_button("Entrar no Zeus", type="primary", use_container_width=True)
-                if entrar:
-                    if senha_input == senha_correta:
-                        st.session_state.is_admin = True
-                        _definir_param(auth=senha_correta)
-                        st.rerun()
-                    else:
-                        st.error("Chave inválida.")
+                if cfg["google_ativo"]:
+                    if st.button(":material/login: Entrar com Google Workspace", type="primary", use_container_width=True):
+                        st.login("google")
+                    if st.session_state.get("google_motivo"):
+                        st.error(st.session_state.google_motivo)
+                        if st.button(":material/swap_horiz: Usar outra conta", use_container_width=True):
+                            st.logout()
+                    if cfg["permitir_chave"]:
+                        st.caption("Ou use a chave corporativa:")
+                if cfg["permitir_chave"]:
+                    with st.form("form_login_equipe", clear_on_submit=False):
+                        senha_input = st.text_input(
+                            "Chave corporativa", type="password", placeholder="Insira a chave...",
+                            label_visibility="collapsed",
+                        )
+                        entrar = st.form_submit_button(
+                            "Entrar no Zeus", type="secondary" if cfg["google_ativo"] else "primary",
+                            use_container_width=True,
+                        )
+                    if entrar:
+                        if senha_input == senha_correta:
+                            st.session_state.is_admin = True
+                            _definir_param(auth=senha_correta)
+                            st.rerun()
+                        else:
+                            st.error("Chave inválida.")
 
             with aba_visitante:
                 st.caption(
@@ -198,4 +288,8 @@ def sair():
     st.session_state.ultima_recomendacao = ""
     st.session_state.arquivo_audio_atual = None
     _limpar_params()
-    st.rerun()
+    if st.session_state.get("admin_google") or (_config_acesso()["google_ativo"] and _usuario_logado()):
+        st.session_state.admin_google = False
+        st.logout()  # encerra também a sessão do Google (e já recarrega o app)
+    else:
+        st.rerun()

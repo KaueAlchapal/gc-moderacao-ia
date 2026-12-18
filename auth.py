@@ -42,6 +42,17 @@ CSS_LOGIN = """
 .zl-tile span { color: #8FA3BF; font-size: 0.78rem; line-height: 1.4; }
 .zl-nota { color: #6F84A3; font-size: 0.76rem; margin-top: 1rem; max-width: 38rem; line-height: 1.5; }
 .zl-rodape { text-align: center; color: #5F7391; font-size: 0.72rem; margin-top: 0.4rem; }
+.stApp [data-testid="stMainBlockContainer"] { max-width: 1180px !important; margin: 0 auto !important; }
+.st-key-btn_google button[kind] {
+    position: relative; overflow: hidden; min-height: 2.8rem; padding-left: 3.2rem !important;
+    background: #4285F4 !important; border: 1px solid #4285F4 !important; border-radius: 4px !important;
+    color: #fff !important; font-weight: 600 !important; box-shadow: 0 1px 3px rgba(0,0,0,0.35);
+}
+.st-key-btn_google button[kind]::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2.8rem;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23EA4335' d='M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z'/%3E%3Cpath fill='%234285F4' d='M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z'/%3E%3Cpath fill='%23FBBC05' d='M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z'/%3E%3Cpath fill='%2334A853' d='M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'/%3E%3C/svg%3E") center / 1.35rem no-repeat;
+}
+.st-key-btn_google button[kind]:hover { background: #3A78E0 !important; border-color: #3A78E0 !important; box-shadow: 0 2px 8px rgba(66,133,244,0.45); }
 @keyframes zl-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 </style>
 """
@@ -205,7 +216,7 @@ def verificar_acesso():
 
     st.markdown(CSS_LOGIN, unsafe_allow_html=True)
 
-    col_hero, col_acesso = st.columns([1.25, 1], gap="large")
+    col_hero, col_acesso = st.columns([1.15, 1], gap="large", vertical_alignment="center")
 
     with col_hero:
         if os.path.exists("logo.png"):
@@ -223,7 +234,7 @@ def verificar_acesso():
                 cfg = _config_acesso()
                 st.caption("Acesso ilimitado para a operação diária.")
                 if cfg["google_ativo"]:
-                    if st.button(":material/login: Entrar com Google Workspace", type="primary", use_container_width=True):
+                    if st.button("Fazer login com o Google", key="btn_google", use_container_width=True):
                         st.login("google")
                     if st.session_state.get("google_motivo"):
                         st.error(st.session_state.google_motivo)

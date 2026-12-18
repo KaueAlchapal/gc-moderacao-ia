@@ -9,11 +9,11 @@ from pydub import AudioSegment
 from pydub.effects import normalize
 
 MODELO_WHISPER = "whisper-large-v3"
-CHUNK_ALVO_MS = 90 * 1000       # ~1,5 min por pedaço (o Whisper perde menos trechos em áudios curtos)
+CHUNK_ALVO_MS = 90 * 1000       
 JANELA_BUSCA_MS = 10_000        # procura um ponto de baixo volume antes do corte
 PASSO_MS = 250
-PAD_FALA_MS = 400               # folga ao redor de cada trecho de voz
-GAP_ENTRE_FALAS_MS = 300        # silêncio curto colocado entre trechos de voz
+PAD_FALA_MS = 400               
+GAP_ENTRE_FALAS_MS = 300        
 
 PROMPT_WHISPER = (
     "Beleza, pessoal. Podem vir, estamos prontos! Porra, caralho, que merda. "
@@ -28,7 +28,6 @@ ALUCINACOES = re.compile(
     re.IGNORECASE,
 )
 
-# Trechos com estes termos NUNCA são descartados (para moderação, não perder ofensa é prioridade)
 TERMOS_PRESERVAR = re.compile(
     r"(macac|mangac|mono|negr|pret[oa]|viad|veado|puta|fdp|vtnc|arromb|retard|estupr|estrup|"
     r"favel|pobre|gord[oa]|chimpanz|gorila|neandertal|primata|nazi|hitler|nigg|monkey|"
@@ -66,9 +65,6 @@ def _nivelar_volume(audio):
         return audio  # em caso de qualquer problema, segue com o áudio original
 
 
-# ---------------------------------------------------------------------------
-# Detecção de voz (VAD simples, relativo ao ruído de fundo de cada arquivo)
-# ---------------------------------------------------------------------------
 def _db_janelas(audio, janela_ms=100):
     valores = []
     for i in range(0, len(audio), janela_ms):
@@ -91,7 +87,6 @@ def _somente_voz(audio):
     if not trechos:
         return audio
 
-    # Aplica a folga e junta trechos que se sobrepõem (evita enviar o mesmo áudio duas vezes)
     juntos = []
     for ini, fim in trechos:
         ini = max(ini - PAD_FALA_MS, 0)
@@ -108,9 +103,6 @@ def _somente_voz(audio):
     return resultado if len(resultado) > 1000 else audio
 
 
-# ---------------------------------------------------------------------------
-# Divisão em pedaços (cortando em pontos de baixo volume)
-# ---------------------------------------------------------------------------
 def _achar_corte(audio, alvo_ms):
     inicio = max(alvo_ms - JANELA_BUSCA_MS, 0)
     melhor_t, melhor_db = alvo_ms, float("inf")
@@ -133,9 +125,6 @@ def _dividir(audio):
     return pedacos
 
 
-# ---------------------------------------------------------------------------
-# Transcrição
-# ---------------------------------------------------------------------------
 def _g(obj, chave, padrao=None):
     if isinstance(obj, dict):
         return obj.get(chave, padrao)
@@ -227,7 +216,7 @@ def _colapsar_loops(linhas, descartados):
         saida.append(l)
     return saida
 
-# Correções de termos de CS2 que o Whisper costuma escrever errado (amplie à vontade)
+# Correções de termos de CS2 que o Whisper costumava escrever errado kkkkk
 CORRECOES_CS2 = [
     (r"\bdr[oó]p+a\s+ap\b", "dropa aí"),
     (r"\bdr[oó]p+a\b", "dropa"),
@@ -262,9 +251,9 @@ def transcrever_audio(groq_client, arquivo_audio, descartados=None, info=None):
         audio = audio.set_frame_rate(16000).set_channels(1).set_sample_width(2)  # 16 kHz, mono, 16 bits
         if audio.dBFS == float("-inf"):
             return ""
-        audio = normalize(audio, headroom=1.0)   # sobe o volume geral
-        audio = _nivelar_volume(audio)           # sobe falas baixas em relação às altas
-        audio = _somente_voz(audio)              # descarta ruído de fundo (onde o Whisper alucina)
+        audio = normalize(audio, headroom=1.0)   
+        audio = _nivelar_volume(audio)           
+        audio = _somente_voz(audio)              
 
         linhas = []
         for pedaco in _dividir(audio):

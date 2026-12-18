@@ -21,10 +21,6 @@ ROTULOS_PERIODO = {
     "Este mês": "este mês", "Hoje": "hoje", "7 dias": "últimos 7 dias", "Tudo": "desde o início",
 }
 
-
-# ---------------------------------------------------------------------------
-# Cálculos
-# ---------------------------------------------------------------------------
 def formatar_duracao(segundos):
     s = int(round(max(float(segundos), 0)))
     h, resto = divmod(s, 3600)
@@ -55,9 +51,6 @@ def calcular_ganho(tempo_zeus_s, tempo_manual_s):
     return {"economia_s": economia, "percentual": economia / tempo_manual_s * 100.0}
 
 
-# ---------------------------------------------------------------------------
-# Acesso ao banco (Supabase via API REST)
-# ---------------------------------------------------------------------------
 def _config():
     try:
         url = str(st.secrets.get("SUPABASE_URL", "")).strip().rstrip("/")
@@ -131,17 +124,11 @@ def _limpar_caches():
     _niveis_remoto.clear()
 
 
-# ---------------------------------------------------------------------------
-# Reserva em memória (usada se o banco estiver indisponível)
-# ---------------------------------------------------------------------------
 @st.cache_resource
 def _memoria():
     return {"lock": threading.Lock(), "tempos": [], "economia_s": 0.0}
 
 
-# ---------------------------------------------------------------------------
-# Períodos
-# ---------------------------------------------------------------------------
 def _inicio_periodo(periodo):
     agora = datetime.now(FUSO)
     hoje = agora.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -168,9 +155,6 @@ def rotulo_periodo():
     return ROTULOS_PERIODO.get(periodo_atual(), "")
 
 
-# ---------------------------------------------------------------------------
-# Registro e resumo
-# ---------------------------------------------------------------------------
 def _extrair_dados(resposta):
     texto = resposta or ""
     nivel = None
@@ -238,9 +222,7 @@ def resumo():
         return {"analises": n, "media_s": media, "economia_s": mem["economia_s"]}
 
 
-# ---------------------------------------------------------------------------
-# Painel de impacto (para apresentar à gestão)
-# ---------------------------------------------------------------------------
+
 def painel_impacto():
     with st.expander(":material/monitoring: Impacto do Zeus (métricas da equipe)"):
         if not _config():

@@ -5,14 +5,10 @@ import unicodedata
 
 MODELO = "openai/gpt-oss-120b"
 
-# ===========================================================================
-# CONFIGURAÇÕES (ajuste aqui)
-# ===========================================================================
 REP_COMUM = 4          # a partir de quantas frases de toxicidade comum vira CARTÃO 1
-REP_GERAL = 3          # repetição para homofobia, gordofobia, machismo
-REP_RACISMO = 3        # ocorrências de macaco/mono/chimpanzé para BAN
-BATCH_CHARS = 9000     # tamanho de cada lote enviado à IA (textos grandes são divididos)
-# Limites de segurança da "Toxicidade extraída" (altos de propósito: o campo traz TODAS as ofensas)
+REP_GERAL = 3          
+REP_RACISMO = 3        
+BATCH_CHARS = 9000     
 MAX_GRAVES = 60
 MAX_COMUNS_COM_GRAVE = 60
 MAX_COMUNS_SOZINHAS = 60
@@ -21,11 +17,6 @@ MAX_COMUNS_SOZINHAS = 60
 SEM, ALERTA, C1, C2, C3, C4, C5, BAN = range(8)
 NIVEIS = ["SEM PUNIÇÃO", "ALERTA", "CARTÃO 1", "CARTÃO 2", "CARTÃO 3", "CARTÃO 4", "CARTÃO 5", "BAN"]
 
-# ===========================================================================
-# TABELA DE REGRAS (livro de regras do time)
-# categoria: (rótulo, motivo, escada [(a_partir_de_N_frases, nível), ...])
-# Algumas categorias têm lógica própria em _avaliar() (marcadas como ESPECIAIS).
-# ===========================================================================
 REGRAS_CONTAGEM = {
     "COMUM": ("toxicidade comum (ofensa dirigida)", "pelo uso de xingamentos dirigidos (toxicidade comum).",
               [(1, ALERTA), (REP_COMUM, C1)]),
@@ -70,7 +61,6 @@ REGRAS_CONTAGEM = {
     "GHOSTING": ("ghosting/telar", "por ghosting/telar.",
                  [(1, C2)]),
 }
-# Categorias com lógica própria dentro de _avaliar()
 ESPECIAIS = {"MACHISMO", "SOCIAL", "SOCIAL_LEVE", "SUICIDIO"}
 
 ROTULOS = {c: v[0] for c, v in REGRAS_CONTAGEM.items()}
@@ -79,9 +69,6 @@ ROTULOS["PRIMATA"] = "ofensa 'primata/neandertal'"
 ROTULOS["EXPLETIVO"] = "palavrão solto, sem alvo (não conta)"
 CATEGORIAS_VALIDAS = set(ROTULOS)
 
-# ===========================================================================
-# LÉXICOS (rede de segurança em código). Texto em minúsculas e SEM acentos.
-# ===========================================================================
 ANIMAL_RX = re.compile(r"\b(macac\w*|macaqu\w*|mangac\w*|monos?|monkeys?|chimpanz\w*|gorila\w*)\b")
 MACACO_RX = re.compile(r"\b(macac\w*|macaqu\w*|mangac\w*|monos?|monkeys?)\b")
 MACACO_DIM_RX = re.compile(r"\b(macaqu\w*|mangaqu\w*)")
@@ -98,7 +85,6 @@ COR_DIRIGIDO_RX = re.compile(
 )
 NIGGER_RX = re.compile(r"\b(nigg\w*|n1gg\w*)\b")
 
-# "Negão/neguinho" + ofensa direta colada ao termo (ex.: "negão de merda", "neguinho do caralho")
 NEGAO_OFENSA_RX = re.compile(
     r"\b(negao|negoes|neguinh[oa]s?|neguim)\s+(\w+\s+)?"
     r"(de merda|do caralho|da porra|nojent\w*|imund\w*|fedid\w*|safad\w*|desgracad\w*|idiota\w*|"
@@ -107,7 +93,6 @@ NEGAO_OFENSA_RX = re.compile(
     r"(um\s+)?(negao|neguinh\w*)"
 )
 
-# Xingamento DIRIGIDO por natureza (conta como toxicidade comum)
 LEXICO_INSULTO = re.compile(
     r"\b(filh[oa]s? da puta|fdp|vtnc|vsf|arrombad\w*|idiota\w*|imbecil\w*|"
     r"burr[oa]s?|otari\w*|babaca\w*|desgracad\w*|lixo|lixao|bosta|corno|cuzao|vagabundos?|"
@@ -115,10 +100,8 @@ LEXICO_INSULTO = re.compile(
     r"se foder|foda-se|fodase|tomar no cu|pau no cu|de merda|"
     r"hijos? de puta|gilipollas|pendej\w*|cabron\w*|culiad\w*)\b"
 )
-# Palavrão solto / intensificador (NÃO conta sozinho; só vale se a IA marcar como dirigido)
 EXPLETIVO_RX = re.compile(r"\b(porra|caralho|merda|mierda|carajo|cacete|puta que (?:o )?pariu|puta merda)\b")
 
-# Expressões com "puta" que NÃO são machismo (removidas antes de checar machismo)
 LIMPAR_PUTA_RX = re.compile(r"filh[oa]s? (?:d[ae]|de uma) puta|hijos? de puta|puta que (?:o )?pariu|puta merda")
 MACHISMO_TERMO_RX = re.compile(r"\b(putinha\w*|puta|vagabunda\w*|piranha\w*|vadia\w*)\b")
 MACHISMO_REDE = [
@@ -171,15 +154,11 @@ VIADO_VOCATIVO = re.compile(
     r"(^\W*(viad\w*|veado\w*)\s*[,!?])"
 )
 
-# --- "NEGO / NEGÃO / NEGRO / PRETO" ---
 NEGO_RX = re.compile(r"\bnegos?\b")
 NEGAO_RX = re.compile(r"\b(negao|negoes|neguinh[oa]s?|neguim)\b")
 NEGRO_RX = re.compile(r"\b(negr[oa]s?|negrao|negroes)\b")
 PRETO_RX = re.compile(r"\bpret(?:[oa]|inh[oa])s?\b")
 
-# ===========================================================================
-# PROMPT DO CLASSIFICADOR (a IA NÃO decide punição, só classifica frases)
-# ===========================================================================
 SYSTEM_PROMPT = (
     "Você é um classificador de conteúdo para o time de moderação (CX) de uma plataforma de CS2. "
     "Você lê logs e transcrições de partidas, que contêm xingamentos, racismo e assédio escritos por jogadores, "
@@ -263,10 +242,6 @@ FORMATO DE SAÍDA (JSON puro, sem texto fora dele):
 Se não houver nenhuma ofensa: {"itens": []}
 """
 
-
-# ===========================================================================
-# Utilidades de texto
-# ===========================================================================
 def _norm(texto):
     texto = unicodedata.normalize("NFKD", str(texto).lower())
     return "".join(c for c in texto if not unicodedata.combining(c))
@@ -363,10 +338,6 @@ def _limpar_cats(cats, s, viado):
         cats.discard("EXPLETIVO")          # palavrão junto de outra ofensa: vale a outra ofensa
     return cats
 
-
-# ===========================================================================
-# Chamada à IA (classificação em lotes)
-# ===========================================================================
 def _extrair_json(conteudo):
     conteudo = (conteudo or "").strip()
     try:
@@ -446,9 +417,6 @@ def _lotes(linhas, limite=BATCH_CHARS):
     return lotes
 
 
-# ===========================================================================
-# MOTOR DE REGRAS (o código aplica o livro; a IA só classificou)
-# ===========================================================================
 def _nivel_escada(qtd, escada):
     nivel = SEM
     for minimo, niv in escada:
@@ -463,11 +431,10 @@ def _avaliar(cats, norm, eh_assinante, tipo_partida):
     for i in sorted(cats):
         for c in cats[i]:
             por_cat.setdefault(c, []).append(i)
-    por_cat.pop("EXPLETIVO", None)   # palavrão solto, sem alvo, não conta
+    por_cat.pop("EXPLETIVO", None)   
 
-    cands = []  # (nivel, rotulo, quantidade, motivo, ids)
+    cands = []  
 
-    # --- Racismo com macaco / mono / monkey / chimpanzé ---
     ids_an = por_cat.get("RACISMO_ANIMAL", [])
     if ids_an:
         qtd = sum(max(1, len(ANIMAL_RX.findall(norm[i]))) for i in ids_an)
@@ -486,7 +453,6 @@ def _avaliar(cats, norm, eh_assinante, tipo_partida):
             nivel, txt = C4, "pelo uso de termo racista (macaco/mono/chimpanzé)."
         cands.append((nivel, ROTULOS["RACISMO_ANIMAL"], qtd, txt, ids_an))
 
-    # --- Primata / neandertal (atributo, sem peso racista) ---
     ids_pr = por_cat.get("PRIMATA", [])
     if ids_pr:
         qtd = len(ids_pr)
@@ -497,7 +463,6 @@ def _avaliar(cats, norm, eh_assinante, tipo_partida):
             nivel, txt = C3, "pela comparação ofensiva a primata/neandertal."
         cands.append((nivel, ROTULOS["PRIMATA"], qtd, txt, ids_pr))
 
-    # --- Preconceito social (pesado x leve) ---
     ids_so = por_cat.get("SOCIAL", [])
     ids_sl = por_cat.get("SOCIAL_LEVE", [])
     if ids_so or ids_sl:
@@ -508,7 +473,6 @@ def _avaliar(cats, norm, eh_assinante, tipo_partida):
             nivel = C5   # CARTÃO 5 exige termos pesados repetidos
         cands.append((nivel, ROTULOS["SOCIAL"], total, REGRAS_CONTAGEM["SOCIAL"][1], ids_so + ids_sl))
 
-    # --- Machismo ("puta", "piranha"...) ---
     ids_ma = por_cat.get("MACHISMO", [])
     if ids_ma:
         qtd = sum(
@@ -524,14 +488,12 @@ def _avaliar(cats, norm, eh_assinante, tipo_partida):
             nivel = C1
         cands.append((nivel, ROTULOS["MACHISMO"], qtd, REGRAS_CONTAGEM["MACHISMO"][1], ids_ma))
 
-    # --- Incitação ao suicídio (sempre tratada como vida real) ---
     ids_su = por_cat.get("SUICIDIO", [])
     if ids_su:
         com_xing = any(_tem_xing(norm[i]) for i in ids_su)
         nivel = C2 if (len(ids_su) >= 2 or com_xing) else C1
         cands.append((nivel, ROTULOS["SUICIDIO"], len(ids_su), REGRAS_CONTAGEM["SUICIDIO"][1], ids_su))
 
-    # --- Demais categorias (tabela) ---
     for cat, (rotulo, motivo, escada) in REGRAS_CONTAGEM.items():
         if cat in ESPECIAIS:
             continue
@@ -544,7 +506,6 @@ def _avaliar(cats, norm, eh_assinante, tipo_partida):
             motivo = "por referência ao nazismo/extremismo associada a xingamentos."
         cands.append((nivel, rotulo, len(ids), motivo, ids))
 
-    # --- Antijogo (ignorado se houver ofensa grave no relato) ---
     graves = set(por_cat) - {"COMUM", "MA_FE", "GHOSTING"}
     if tipo_partida in ("Ranked", "Lobby / GC Solo") and not graves:
         nivel = C1 if tipo_partida == "Ranked" else ALERTA
@@ -572,9 +533,6 @@ def _avaliar(cats, norm, eh_assinante, tipo_partida):
     return nivel, motivo, evid, detalhamento
 
 
-# ===========================================================================
-# Montagem da "Toxicidade extraída" (traz TODAS as ofensas, inclusive as leves)
-# ===========================================================================
 def _peso_cat(c):
     if c == "RACISMO_ANIMAL":
         return C4
@@ -650,9 +608,6 @@ def _montar_extracao(segmentos, cats, evid):
     return texto, exibidas, nota
 
 
-# ===========================================================================
-# Função principal (mesma assinatura de antes)
-# ===========================================================================
 def analisar_com_groq(groq_client, dados_csv, texto_usuario, eh_assinante, tipo_partida):
     segmentos = _segmentar(texto_usuario)
     if not segmentos:
@@ -672,7 +627,6 @@ def analisar_com_groq(groq_client, dados_csv, texto_usuario, eh_assinante, tipo_
             linha += "  ⟨sistema: " + " | ".join(marcas[i]) + "⟩"
         linhas.append(linha)
 
-    # --- 1) IA classifica as frases (em lotes) ---
     cats_ia, ia_falhou = {}, False
     for lote in _lotes(linhas):
         prompt = f"{GUIA_CLASSIFICACAO}\n=== FRASES NUMERADAS ===\n" + "\n".join(lote) + f"\n\n{FORMATO_SAIDA}"
@@ -686,7 +640,6 @@ def analisar_com_groq(groq_client, dados_csv, texto_usuario, eh_assinante, tipo_
         except Exception:
             ia_falhou = True
 
-    # --- 2) Rede de segurança em código + limpeza de contexto ---
     cats = {}
     for i in range(1, total + 1):
         c = set(cats_ia.get(i, set())) | _rede(norm[i], viado[i])
@@ -694,12 +647,10 @@ def analisar_com_groq(groq_client, dados_csv, texto_usuario, eh_assinante, tipo_
         if c:
             cats[i] = c
 
-    # --- 3) O código aplica o livro de regras ---
     nivel, motivo, evid, detalhamento = _avaliar(cats, norm, eh_assinante, tipo_partida)
     if nivel == SEM and any("EXPLETIVO" in c for c in cats.values()):
         motivo = "pois há apenas palavrões soltos, sem alvo, que não são punidos."
 
-    # --- 4) Extração (todas as ofensas) ---
     toxicidade, exibidas, nota = _montar_extracao(segmentos, cats, evid)
 
     veredito = f"Recomendo **{NIVEIS[nivel]}** {motivo}"
@@ -716,7 +667,6 @@ def analisar_com_groq(groq_client, dados_csv, texto_usuario, eh_assinante, tipo_
         )
     veredito += nota
 
-    # --- 5) Painel de conferência: todas as frases marcadas ---
     detalhes = []
     for i in sorted(cats):
         marca = "✅" if i in exibidas else "➖"
@@ -727,7 +677,7 @@ def analisar_com_groq(groq_client, dados_csv, texto_usuario, eh_assinante, tipo_
     if detalhes:
         saida += "\n===DETALHES===\n" + "\n".join(detalhes)
 
-    # Lista de frases para a seleção na tela (s = pré-marcada, d = detectada, r = categorias)
+    # Lista de frases para a seleção na tela (s= pré-marcada, d = detectada, r = categorias)
     frases = []
     for i, s in enumerate(segmentos, start=1):
         c = cats.get(i, set())

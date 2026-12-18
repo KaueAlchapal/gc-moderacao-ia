@@ -142,9 +142,6 @@ def validar_usuario_google(user, cfg, agora=None):
     return True, ""
 
 
-# ---------------------------------------------------------------------------
-# Autenticação
-# ---------------------------------------------------------------------------
 def inicializar_autenticacao():
     cfg = _config_acesso()
     senha_correta = os.environ.get("SENHA_ZEUS")

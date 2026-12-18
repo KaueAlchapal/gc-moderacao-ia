@@ -2,9 +2,9 @@
 import html
 import re
 
-EXT_MASCOTE = "webp"      # se as imagens não carregarem no Streamlit Cloud, veja a nota no teste
+EXT_MASCOTE = "webp"      
 URL_BASE = "app/static"
-TEMPO_SUCESSO_S = 8       # segundos de comemoração antes de voltar ao estado idle
+TEMPO_SUCESSO_S = 8       
 
 ARQUIVOS = {
     "idle": "zeus_idle",

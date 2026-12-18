@@ -14,11 +14,8 @@ import audio_service
 import zeus_metricas as metricas
 from zeus_mascote import ZeusAssistant, ZeusStateManager, CSS_MASCOTE
 
-# ---------------------------------------------------------------------------
-# Ajustes rápidos (edite aqui)
-# ---------------------------------------------------------------------------
-ESCALA_UI = 13.5     # fonte base em px (padrão do Streamlit = 16). Menor = tudo mais compacto.
-ALTURA_LISTA = 400   # altura (px) da lista de frases com caixinhas
+ESCALA_UI = 13.5     
+ALTURA_LISTA = 400   
 README_URL = "https://github.com/KaueAlchapal/gc-moderacao-ia/blob/main/README.md"
 
 COR_NIVEL = {
@@ -160,9 +157,8 @@ def resetar_app():
     st.session_state.audio_descartes = []
     st.session_state.metrica_caso = None
 
-# ---------------------------------------------------------------------------
 # Seleção de frases (Toxicidade Extraída)
-# ---------------------------------------------------------------------------
+
 def _md(texto):
     """Escapa caracteres do markdown para a frase aparecer exatamente como foi dita."""
     return re.sub(r'([\\`*_\[\]()#~$:<>|])', r'\\\1', texto)
